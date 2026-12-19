@@ -198,14 +198,14 @@ export class ControlsUi {
       <label>SIZE <span id="size-label">${sizeName(this.draft.touch.size)}</span>
         <input id="touch-size" type="range" min="0.7" max="1.4" step="0.05" value="${this.draft.touch.size}" />
       </label>
+      <label>OPACITY
+        <input id="touch-opacity" type="range" min="0.35" max="1" step="0.05" value="${this.draft.touch.opacity}" />
+      </label>
       <div class="size-picks">
         <button type="button" data-size="0.78">SMALL</button>
         <button type="button" data-size="1">MEDIUM</button>
         <button type="button" data-size="1.22">LARGE</button>
       </div>
-      <label>OPACITY
-        <input id="touch-opacity" type="range" min="0.35" max="1" step="0.05" value="${this.draft.touch.opacity}" />
-      </label>
       <button id="hand-toggle" type="button">${this.draft.touch.leftHanded ? "LEFT-HANDED: ON" : "LEFT-HANDED: OFF"}</button>
     `;
   }

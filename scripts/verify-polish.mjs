@@ -194,12 +194,16 @@ const portrait = await browser.newPage({
 attach(portrait);
 await portrait.goto(base, { waitUntil: "networkidle" });
 await waitForGame(portrait);
-await portrait.evaluate(() => {
-  localStorage.removeItem("grapple-scrapper-controls-v1");
-  window.__GS.startStage(1);
-});
+await portrait.evaluate(() => localStorage.removeItem("grapple-scrapper-controls-v1"));
 await portrait.reload({ waitUntil: "networkidle" });
 await waitForGame(portrait);
+const portraitTitleTouch = await portrait.evaluate(() => ({
+  screen: window.__GS.getState().screen,
+  hidden: document.querySelector("#touch").hidden,
+}));
+if (portraitTitleTouch.screen !== "title" || !portraitTitleTouch.hidden) {
+  throw new Error(`portrait title still shows touch controls: ${JSON.stringify(portraitTitleTouch)}`);
+}
 await portrait.evaluate(() => window.__GS.startStage(1));
 await portrait.waitForTimeout(300);
 const portraitFrame = await portrait.evaluate(() => {
@@ -241,10 +245,7 @@ await portrait.screenshot({ path: `${out}/portrait.png` });
 
 await portrait.evaluate(() => window.__GS.openControls("pause"));
 await portrait.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
-await portrait.locator("#touch-size").evaluate((el) => {
-  el.value = "1.2";
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-});
+await portrait.click("[data-size='1.22']");
 await portrait.waitForTimeout(80);
 const portraitLarge = await controlRects(portrait);
 assertNoOverlap(portraitLarge, "portrait large", 412, 915);
@@ -255,7 +256,21 @@ await portrait.click("[data-act=reset]");
 await portrait.click("[data-act=back]");
 await portrait.evaluate(() => window.__GS.openControls("pause"));
 await portrait.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
+const portraitCustomizer = await portrait.evaluate(() => {
+  const panel = document.querySelector(".controls-panel").getBoundingClientRect();
+  const ids = ["[data-size='0.78']", "[data-size='1']", "[data-size='1.22']", "#touch-size", "#touch-opacity", "#hand-toggle"];
+  return ids.map((id) => {
+    const r = document.querySelector(id).getBoundingClientRect();
+    return { id, top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, panelBottom: panel.bottom };
+  });
+});
+for (const item of portraitCustomizer) {
+  if (item.height < 8 || item.top < 0 || item.bottom > 915 || item.left < 0 || item.right > 412 || item.bottom > item.panelBottom + 1) {
+    throw new Error(`portrait customizer clipped: ${JSON.stringify(item)}`);
+  }
+}
 await portrait.screenshot({ path: `${out}/portrait-controls.png` });
+await portrait.click("[data-size='1.22']");
 await portrait.click("[data-act=back]");
 
 const landscape = await browser.newPage({
@@ -266,12 +281,17 @@ const landscape = await browser.newPage({
 attach(landscape);
 await landscape.goto(base, { waitUntil: "networkidle" });
 await waitForGame(landscape);
-await landscape.evaluate(() => {
-  localStorage.removeItem("grapple-scrapper-controls-v1");
-  window.__GS.startStage(1);
-});
+await landscape.evaluate(() => localStorage.removeItem("grapple-scrapper-controls-v1"));
 await landscape.reload({ waitUntil: "networkidle" });
 await waitForGame(landscape);
+const landscapeTitleTouch = await landscape.evaluate(() => ({
+  screen: window.__GS.getState().screen,
+  hidden: document.querySelector("#touch").hidden,
+  touchVisible: window.__GS.getState().touchVisible,
+}));
+if (landscapeTitleTouch.screen !== "title" || !landscapeTitleTouch.hidden || landscapeTitleTouch.touchVisible) {
+  throw new Error(`landscape title still shows touch controls: ${JSON.stringify(landscapeTitleTouch)}`);
+}
 await landscape.evaluate(() => window.__GS.startStage(1));
 await landscape.waitForTimeout(300);
 const landscapeFrame = await landscape.evaluate(() => {
@@ -284,15 +304,41 @@ const landscapeFrame = await landscape.evaluate(() => {
 });
 if (landscapeFrame.layout !== "landscape") throw new Error(`expected landscape layout, got ${landscapeFrame.layout}`);
 if (!landscapeFrame.deckHidden) throw new Error("landscape control deck should stay hidden");
-if (landscapeFrame.canvas.left > 1 || landscapeFrame.canvas.top > 1 || landscapeFrame.canvas.right < 914 || landscapeFrame.canvas.bottom < 411) {
-  throw new Error(`landscape canvas does not cover the viewport: ${JSON.stringify(landscapeFrame.canvas)}`);
+if (landscapeFrame.canvas.top < -0.5 || landscapeFrame.canvas.bottom > 412.5 || landscapeFrame.canvas.left < -0.5 || landscapeFrame.canvas.right > 915.5) {
+  throw new Error(`landscape canvas is cropped: ${JSON.stringify(landscapeFrame.canvas)}`);
+}
+if (Math.abs(landscapeFrame.canvas.height - 412) > 1.5) {
+  throw new Error(`landscape canvas is not height-fitted: ${JSON.stringify(landscapeFrame.canvas)}`);
 }
 if (Math.abs(landscapeFrame.canvas.width / landscapeFrame.canvas.height - 16 / 9) > 0.01) {
   throw new Error(`landscape canvas distorted: ${JSON.stringify(landscapeFrame.canvas)}`);
 }
+const landscapePlayTouch = await landscape.evaluate(() => ({
+  hidden: document.querySelector("#touch").hidden,
+  touchVisible: window.__GS.getState().touchVisible,
+}));
+if (landscapePlayTouch.hidden || !landscapePlayTouch.touchVisible) {
+  throw new Error(`landscape gameplay hid touch controls: ${JSON.stringify(landscapePlayTouch)}`);
+}
 const landscapeControls = await controlRects(landscape);
 assertNoOverlap(landscapeControls, "landscape", 915, 412);
+for (const control of landscapeControls) {
+  if (control.top < 0 || control.bottom > 412 || control.left < 0 || control.right > 915) {
+    throw new Error(`landscape control offscreen: ${JSON.stringify(control)}`);
+  }
+}
 await landscape.screenshot({ path: `${out}/landscape.png` });
+await landscape.keyboard.press("Escape");
+await landscape.waitForTimeout(80);
+const landscapePauseTouch = await landscape.evaluate(() => ({
+  screen: window.__GS.getState().screen,
+  hidden: document.querySelector("#touch").hidden,
+}));
+if (landscapePauseTouch.screen !== "pause" || !landscapePauseTouch.hidden) {
+  throw new Error(`pause still shows touch controls: ${JSON.stringify(landscapePauseTouch)}`);
+}
+await landscape.evaluate(() => window.__GS.startStage(1));
+await landscape.waitForTimeout(80);
 
 await landscape.evaluate(() => window.__GS.openControls("pause"));
 await landscape.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
@@ -305,6 +351,8 @@ assertNoOverlap(await controlRects(landscape), "landscape swapped", 915, 412);
 await landscape.click("[data-act=reset]");
 await landscape.click("[data-act=save]");
 await landscape.waitForSelector("#controls-ui", { state: "hidden", timeout: 4000 });
+await landscape.evaluate(() => window.__GS.startStage(1));
+await landscape.waitForTimeout(80);
 assertNoOverlap(await controlRects(landscape), "landscape reset", 915, 412);
 await landscape.screenshot({ path: `${out}/landscape-controls.png` });
 

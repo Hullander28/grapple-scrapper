@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTROLS } from "../src/game/controls";
 import {
   controlsOverlap,
-  coversViewport,
+  fitsViewport,
+  gameplayTouchVisible,
   placeTouchControls,
   portraitGap,
   viewLayout,
@@ -23,13 +24,32 @@ describe("responsive layout", () => {
     expect(controlsOverlap(placed)).toBe(false);
   });
 
-  it("covers a phone landscape viewport without changing the game aspect", () => {
+  it("fits the whole phone landscape game and HUD inside the screen", () => {
     const layout = viewLayout(915, 412);
     expect(layout.mode).toBe("landscape");
-    expect(coversViewport(layout)).toBe(true);
+    expect(fitsViewport(layout)).toBe(true);
+    expect(layout.game.y).toBeGreaterThanOrEqual(0);
+    expect(layout.game.y + layout.game.h).toBeLessThanOrEqual(412);
+    expect(layout.game.h).toBeCloseTo(412, 5);
     expect(layout.game.w / layout.game.h).toBeCloseTo(16 / 9, 5);
     const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
     expect(controlsOverlap(placed)).toBe(false);
+    for (const control of placed) {
+      expect(control.x - control.size / 2).toBeGreaterThanOrEqual(0);
+      expect(control.x + control.size / 2).toBeLessThanOrEqual(915);
+      expect(control.y - control.size / 2).toBeGreaterThanOrEqual(0);
+      expect(control.y + control.size / 2).toBeLessThanOrEqual(412);
+    }
+  });
+
+  it("shows gameplay touch controls only during play or customizer preview", () => {
+    expect(gameplayTouchVisible("title", true, false)).toBe(false);
+    expect(gameplayTouchVisible("pause", true, false)).toBe(false);
+    expect(gameplayTouchVisible("shop", true, false)).toBe(false);
+    expect(gameplayTouchVisible("gameover", true, false)).toBe(false);
+    expect(gameplayTouchVisible("victory", true, false)).toBe(false);
+    expect(gameplayTouchVisible("play", true, false)).toBe(true);
+    expect(gameplayTouchVisible("controls", true, true)).toBe(true);
   });
 
   it("keeps a desktop 16:9 frame fully visible", () => {

@@ -45,7 +45,7 @@ export function viewLayout(width: number, height: number): ViewLayout {
     };
   }
   if (mode === "landscape") {
-    const scale = Math.max(width / 16, height / 9);
+    const scale = Math.min(width / 16, height / 9);
     const gameW = 16 * scale;
     const gameH = 9 * scale;
     return {
@@ -77,6 +77,16 @@ export function coversViewport(layout: ViewLayout): boolean {
   return game.x <= 0.5 && game.y <= 0.5 && game.x + game.w >= layout.width - 0.5 && game.y + game.h >= layout.height - 0.5;
 }
 
+export function fitsViewport(layout: ViewLayout): boolean {
+  const game = layout.game;
+  return game.x >= -0.5 && game.y >= -0.5 && game.x + game.w <= layout.width + 0.5 && game.y + game.h <= layout.height + 0.5;
+}
+
+export function gameplayTouchVisible(screen: string, showTouch: boolean, preview: boolean): boolean {
+  if (preview) return true;
+  return showTouch && screen === "play";
+}
+
 export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, number> {
   const bases: Record<TouchId, number> = mode === "desktop"
     ? { stick: 148, jump: 92, crouch: 84, grapple: 118, fire: 96, pause: 52 }
@@ -94,6 +104,7 @@ export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, num
 }
 
 export function defaultPoints(mode: LayoutMode, layout: ViewLayout, scale = 1): Record<TouchId, TouchPoint> {
+  if (mode === "landscape") return landscapePoints(layout, scale);
   if (mode !== "portrait") return { ...DEFAULT_CONTROLS.touch.positions };
   const sizes = touchSizes(mode, scale);
   const points = {} as Record<TouchId, TouchPoint>;
@@ -128,6 +139,34 @@ export function defaultPoints(mode: LayoutMode, layout: ViewLayout, scale = 1): 
     place(left, rowTop + rowH / 2);
     place(right, rowTop + rowH + 10 + rowH / 2);
   }
+  return points;
+}
+
+function landscapePoints(layout: ViewLayout, scale: number): Record<TouchId, TouchPoint> {
+  const sizes = touchSizes("landscape", scale);
+  const points = {} as Record<TouchId, TouchPoint>;
+  const leftRoom = Math.max(layout.game.x, sizes.stick + 8);
+  const rightRoom = Math.max(layout.width - (layout.game.x + layout.game.w), sizes.grapple + 8);
+  const stickX = clamp(leftRoom / 2, sizes.stick / 2 + 4, layout.width - sizes.stick / 2 - 4);
+  points.stick = {
+    x: stickX / layout.width,
+    y: (layout.height - sizes.stick / 2 - 14) / layout.height,
+  };
+  const rightX = clamp(layout.width - rightRoom / 2, sizes.grapple / 2 + 4, layout.width - sizes.grapple / 2 - 4);
+  const stack: TouchId[] = ["fire", "grapple", "crouch", "jump"];
+  let cursor = layout.height - 10;
+  for (const id of stack) {
+    cursor -= sizes[id] / 2;
+    points[id] = {
+      x: clamp(rightX, sizes[id] / 2 + 4, layout.width - sizes[id] / 2 - 4) / layout.width,
+      y: cursor / layout.height,
+    };
+    cursor -= sizes[id] / 2 + 8;
+  }
+  points.pause = {
+    x: clamp(rightX, sizes.pause / 2 + 4, layout.width - sizes.pause / 2 - 4) / layout.width,
+    y: (sizes.pause / 2 + 10) / layout.height,
+  };
   return points;
 }
 

@@ -2,6 +2,7 @@ import { loadAssets, type GameAssets } from "./assets";
 import { AudioBus } from "./audio";
 import { ControlsUi } from "./controlsUi";
 import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
+import { gameplayTouchVisible } from "./layout";
 import {
   bossPulse,
   bossTelegraph,
@@ -280,7 +281,7 @@ export class Game {
 
   private applyTouchVisibility(): void {
     const preview = this.controlsUi.touchTabOpen();
-    this.touchRoot.hidden = !(this.showTouch || preview);
+    this.touchRoot.hidden = !gameplayTouchVisible(this.screen, this.showTouch, preview);
     this.touchRoot.classList.toggle("editing", preview);
     this.input.editingTouch = preview;
     if (!this.controlsUi.isOpen()) this.controlsUi.applyLayout(this.controlsUi.current());
@@ -2149,6 +2150,7 @@ export class Game {
         hp: this.player?.hp ?? 0,
         audio: this.audio.snapshot(),
         layout: document.body.dataset.layout ?? "",
+        touchVisible: !this.touchRoot.hidden,
       }),
       setScreen: (screen: Screen) => { this.screen = screen; },
       giveScrap: (n: number) => { this.save.scrap += n; writeSave(this.save); },

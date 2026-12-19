@@ -58,11 +58,17 @@ body {
   display: none;
 }
 
-body[data-layout="portrait"] #app {
-  background: #17130f;
+body[data-layout="portrait"] #app,
+body[data-layout="landscape"] #app {
+  background:
+    linear-gradient(#2a2118, #17130f 42%, #120e0b),
+    repeating-linear-gradient(90deg, #3a2c1c 0 18px, #2a2118 18px 36px);
 }
 
-body[data-layout="landscape"] #game,
+body[data-layout="landscape"] #game {
+  box-shadow: 0 0 0 4px #142033;
+}
+
 body[data-layout="portrait"] #game {
   box-shadow: none;
 }
@@ -314,30 +320,40 @@ body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
     padding: 6px 8px 6px;
   }
   .controls-panel h1 {
-    font-size: 18px;
-    margin-bottom: 2px;
+    font-size: 16px;
+    margin-bottom: 0;
   }
   .controls-panel button {
-    padding: 4px 7px;
-    font-size: 12px;
+    padding: 3px 6px;
+    font-size: 11px;
   }
   .controls-tabs,
   .controls-actions {
     gap: 4px;
   }
+  .controls-actions {
+    margin-top: 4px;
+  }
   .controls-note,
-  .controls-body > p,
-  .size-picks {
+  .controls-body > p {
     display: none;
   }
   .controls-body {
-    margin: 4px 0 0;
-    gap: 4px;
+    margin: 2px 0 0;
+    gap: 3px;
     grid-template-columns: 1fr 1fr;
   }
   .controls-body label {
     padding: 3px 6px;
     gap: 2px;
+  }
+  .size-picks {
+    grid-column: 1 / -1;
+    gap: 4px;
+  }
+  .size-picks button {
+    flex: 1 1 0;
+    min-width: 0;
   }
   #hand-toggle {
     grid-column: 1 / -1;
