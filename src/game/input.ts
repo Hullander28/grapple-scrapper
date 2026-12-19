@@ -3,6 +3,8 @@ export interface InputState {
   right: boolean;
   up: boolean;
   down: boolean;
+  jump: boolean;
+  jumpPressed: boolean;
   grapple: boolean;
   grapplePressed: boolean;
   fire: boolean;
@@ -19,6 +21,8 @@ export class Input {
     right: false,
     up: false,
     down: false,
+    jump: false,
+    jumpPressed: false,
     grapple: false,
     grapplePressed: false,
     fire: false,
@@ -30,13 +34,18 @@ export class Input {
   };
 
   private keys = new Set<string>();
+  private prevJump = false;
   private prevGrapple = false;
   private prevFire = false;
   private prevPause = false;
   private prevConfirm = false;
   private prevMute = false;
+  private touchJump = false;
   private touchGrapple = false;
   private touchFire = false;
+  private touchJumpLatch = false;
+  private touchGrappleLatch = false;
+  private touchFireLatch = false;
   private touchPause = false;
   private latched = new Set<string>();
   touchX = 0;
@@ -51,6 +60,7 @@ export class Input {
   bindTouch(root: HTMLElement): void {
     const stick = root.querySelector("#stick") as HTMLElement;
     const knob = root.querySelector("#knob") as HTMLElement;
+    const jump = root.querySelector("#btn-jump") as HTMLElement;
     const grapple = root.querySelector("#btn-grapple") as HTMLElement;
     const fire = root.querySelector("#btn-fire") as HTMLElement;
     const pause = root.querySelector("#btn-pause") as HTMLElement;
@@ -102,8 +112,9 @@ export class Input {
       el.addEventListener("pointerup", () => set(false));
       el.addEventListener("pointercancel", () => set(false));
     };
-    hold(grapple, (v) => { this.touchGrapple = v; });
-    hold(fire, (v) => { this.touchFire = v; });
+    hold(jump, (v) => { this.touchJump = v; if (v) this.touchJumpLatch = true; });
+    hold(grapple, (v) => { this.touchGrapple = v; if (v) this.touchGrappleLatch = true; });
+    hold(fire, (v) => { this.touchFire = v; if (v) this.touchFireLatch = true; });
     pause.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.touchPause = true;
@@ -115,7 +126,7 @@ export class Input {
     const watched = [
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
       "KeyA", "KeyD", "KeyW", "KeyS",
-      "KeyZ", "KeyJ", "Space", "KeyX", "KeyK",
+      "KeyZ", "KeyJ", "Space", "KeyC", "KeyX", "KeyK",
       "KeyP", "Escape", "Enter", "KeyM",
     ];
     if (watched.includes(code)) e.preventDefault();
@@ -137,35 +148,42 @@ export class Input {
     const down = this.keys.has("ArrowDown") || this.keys.has("KeyS") || axisY > 0.45 || btn(13) || this.touchY > 0.45;
 
     const held = (code: string) => this.keys.has(code) || this.latched.has(code);
+    const jump = held("Space") || held("KeyC") || btn(0) || this.touchJump || this.touchJumpLatch;
     const grapple =
-      held("KeyZ") || held("KeyJ") || held("Space") ||
-      btn(0) || btn(4) || this.touchGrapple;
+      held("KeyZ") || held("KeyJ") ||
+      btn(1) || btn(3) || btn(4) || btn(5) || this.touchGrapple || this.touchGrappleLatch;
     const fire =
       held("KeyX") || held("KeyK") ||
-      btn(1) || btn(2) || btn(5) || this.touchFire;
+      btn(2) || btn(7) || this.touchFire || this.touchFireLatch;
     const pause = held("KeyP") || held("Escape") || btn(9) || this.touchPause;
-    const confirm = held("Enter") || held("Space") || held("KeyZ") || btn(0) || this.touchFire || this.touchGrapple;
+    const confirm = held("Enter") || jump || held("KeyZ") || this.touchFire || this.touchGrapple;
     const mute = held("KeyM");
 
     this.state.left = left;
     this.state.right = right;
     this.state.up = up;
     this.state.down = down;
+    this.state.jump = jump;
     this.state.grapple = grapple;
     this.state.fire = fire;
+    this.state.jumpPressed = jump && !this.prevJump;
     this.state.grapplePressed = grapple && !this.prevGrapple;
     this.state.firePressed = fire && !this.prevFire;
     this.state.pausePressed = pause && !this.prevPause;
     this.state.confirmPressed = confirm && !this.prevConfirm;
     this.state.mutePressed = mute && !this.prevMute;
-    this.state.anyPressed = this.state.confirmPressed || this.state.firePressed || this.state.grapplePressed;
+    this.state.anyPressed = this.state.confirmPressed || this.state.firePressed || this.state.grapplePressed || this.state.jumpPressed;
 
+    this.prevJump = jump;
     this.prevGrapple = grapple;
     this.prevFire = fire;
     this.prevPause = pause;
     this.prevConfirm = confirm;
     this.prevMute = mute;
     this.touchPause = false;
+    this.touchJumpLatch = false;
+    this.touchGrappleLatch = false;
+    this.touchFireLatch = false;
     this.latched.clear();
     return this.state;
   }

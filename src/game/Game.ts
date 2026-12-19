@@ -16,6 +16,15 @@ import {
   type Rect,
 } from "./physics";
 import {
+  canConsumeJump,
+  consumeJump,
+  createJumpMemory,
+  cutJump,
+  JUMP_SPEED,
+  tickJumpMemory,
+  type JumpMemory,
+} from "./jump";
+import {
   loadSave,
   maxHealth,
   reelSpeed,
@@ -158,6 +167,7 @@ export class Game {
   private shake = 0;
   private hintTimer = 0;
   private latchGrace = 0;
+  private jumpMemory: JumpMemory = createJumpMemory();
   private prevFeet = 0;
   private departPlat: Rect | null = null;
   private shopFromStage = 1;
@@ -185,6 +195,7 @@ export class Game {
     this.input.bindTouch(touchRoot);
     this.detectTouch();
     canvas.addEventListener("pointerdown", (e) => this.onPointer(e));
+    this.bindAudioLifecycle();
   }
 
   async start(): Promise<void> {
@@ -223,6 +234,35 @@ export class Game {
     await this.audio.unlock();
   }
 
+  private bindAudioLifecycle(): void {
+    const hide = () => this.audio.leave("hidden");
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) hide();
+      else this.resumeAudioIfAllowed();
+    });
+    window.addEventListener("pagehide", () => this.audio.leave("pagehide"));
+    window.addEventListener("beforeunload", () => this.audio.leave("beforeunload"));
+    window.addEventListener("blur", () => this.audio.leave("blur"));
+    window.addEventListener("freeze", () => this.audio.leave("freeze"));
+    window.addEventListener("focus", () => this.resumeAudioIfAllowed());
+    window.addEventListener("pageshow", () => this.resumeAudioIfAllowed());
+  }
+
+  private resumeAudioIfAllowed(): void {
+    if (document.hidden || this.save.muted) return;
+    if (this.screen === "pause" || this.screen === "title" || this.screen === "gameover" || this.screen === "victory") {
+      this.audio.setHeld(true);
+      return;
+    }
+    this.audio.setHeld(false);
+    void this.audio.unlock();
+  }
+
+  private goTitle(): void {
+    this.screen = "title";
+    this.audio.leave("title");
+  }
+
   private onPointer(e: PointerEvent): void {
     void this.unlockAudio();
     const rect = this.canvas.getBoundingClientRect();
@@ -245,16 +285,20 @@ export class Game {
         }
       }
     } else if (this.screen === "pause") {
-      if (y > 300 && y < 350) this.screen = "play";
+      if (y > 300 && y < 350) {
+        this.screen = "play";
+        this.audio.setHeld(false);
+        void this.audio.unlock();
+      }
       else if (y > 360 && y < 410) this.startStage(this.stage.id);
       else if (y > 420 && y < 470) this.toggleMute();
       else if (y > 480 && y < 530) this.toggleTouch();
-      else if (y > 540 && y < 590) this.screen = "title";
+      else if (y > 540 && y < 590) this.goTitle();
     } else if (this.screen === "gameover") {
       if (y > 400 && y < 460) this.respawn();
-      else this.screen = "title";
+      else this.goTitle();
     } else if (this.screen === "victory") {
-      this.screen = "title";
+      this.goTitle();
     }
   }
 
@@ -262,6 +306,7 @@ export class Game {
     this.save.muted = !this.save.muted;
     this.audio.setMuted(this.save.muted);
     writeSave(this.save);
+    if (!this.save.muted) this.resumeAudioIfAllowed();
     this.audio.ui();
   }
 
@@ -281,6 +326,9 @@ export class Game {
     const stage = STAGES[id - 1];
     this.stage = stage;
     this.screen = "play";
+    this.jumpMemory = createJumpMemory();
+    this.audio.setHeld(false);
+    void this.audio.unlock();
     this.player = {
       x: stage.startX,
       y: stage.startY,
@@ -367,28 +415,36 @@ export class Game {
 
   private update(input: InputState, dt: number): void {
     this.time += dt;
+    if (input.anyPressed) void this.unlockAudio();
     if (input.mutePressed) this.toggleMute();
 
     if (this.screen === "title") {
       this.audio.setTheme("title");
-      if (input.confirmPressed || input.firePressed) {
+      this.audio.setHeld(true);
+      if (input.confirmPressed || input.firePressed || input.jumpPressed) {
         void this.unlockAudio();
         this.beginFromTitle();
       }
       return;
     }
     if (this.screen === "select") {
+      this.audio.setHeld(true);
       if (input.left && this.menuIndex > 0) this.menuIndex--;
       if (input.right && this.menuIndex < 2) this.menuIndex++;
       if (input.confirmPressed) {
         const id = this.menuIndex + 1;
         if (id <= this.save.unlockedStage) this.startStage(id);
       }
-      if (input.pausePressed) this.screen = "title";
+      if (input.pausePressed) this.goTitle();
       return;
     }
     if (this.screen === "pause") {
-      if (input.pausePressed || input.confirmPressed) this.screen = "play";
+      this.audio.setHeld(true);
+      if (input.pausePressed || input.confirmPressed) {
+        this.screen = "play";
+        this.audio.setHeld(false);
+        void this.audio.unlock();
+      }
       return;
     }
     if (this.screen === "shop") {
@@ -401,17 +457,20 @@ export class Game {
       return;
     }
     if (this.screen === "gameover") {
+      this.audio.setHeld(true);
       if (input.confirmPressed) this.respawn();
-      if (input.pausePressed) this.screen = "title";
+      if (input.pausePressed) this.goTitle();
       return;
     }
     if (this.screen === "victory") {
-      if (input.confirmPressed || input.pausePressed) this.screen = "title";
+      this.audio.setHeld(true);
+      if (input.confirmPressed || input.pausePressed) this.goTitle();
       return;
     }
 
     if (input.pausePressed) {
       this.screen = "pause";
+      this.audio.leave("pause");
       return;
     }
 
@@ -432,6 +491,8 @@ export class Game {
     if (input.right) p.facing = 1;
 
     const latched = this.grappleMode === "swing" || this.grappleMode === "pull";
+    this.jumpMemory = tickJumpMemory(this.jumpMemory, p.onGround, input.jumpPressed, dt);
+    if (canConsumeJump(this.jumpMemory, latched)) this.performJump();
     if (latched && (input.down && input.grapplePressed || !input.grapple)) {
       this.releaseGrapple(true);
     } else if (!latched && input.grapplePressed && this.grappleMode === "idle") {
@@ -682,6 +743,7 @@ export class Game {
     if (!input.left && !input.right && p.onGround) p.vx *= Math.pow(0.0008, dt);
     p.vx = Math.max(-max, Math.min(max, p.vx));
     if (!p.onGround) p.vy += 2100 * dt;
+    p.vy = cutJump(p.vy, input.jump);
     p.vy = Math.min(p.vy, 980);
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -786,6 +848,14 @@ export class Game {
         return;
       }
     }
+  }
+
+  private performJump(): void {
+    const p = this.player;
+    p.vy = -JUMP_SPEED;
+    p.onGround = false;
+    this.jumpMemory = consumeJump();
+    this.audio.jump();
   }
 
   private playerRect(): Rect {
@@ -1057,6 +1127,7 @@ export class Game {
     this.shopIndex = 0;
     this.shopNote = "Spend scrap bolts on permanent gear.";
     this.screen = "shop";
+    this.audio.setHeld(false);
     this.audio.setTheme("shop");
     this.audio.checkpoint();
   }
@@ -1166,14 +1237,14 @@ export class Game {
     ctx.drawImage(this.assets.boss, 900, 280, 250, 300);
     this.outlined("GRAPPLE SCRAPPER", VIEW_W / 2, 120, 74, "#ffe27a");
     this.outlined("HULLANDER GAMES", VIEW_W / 2, 178, 28, "#ffffff");
-    this.outlined("MAGNET ARM  ·  NO JUMP  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
+    this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
 
     if (this.screen === "title") {
       this.menuButton(VIEW_W / 2, 460, "START RUN");
       this.menuButton(VIEW_W / 2, 525, "STAGE SELECT");
       this.menuButton(VIEW_W / 2, 590, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-      this.outlined("ARROWS / WASD MOVE & AIM    Z / SPACE GRAPPLE    X / K FIRE    P PAUSE", VIEW_W / 2, 660, 16, "#ffffff");
-      this.outlined("PAD: STICK AIM   A GRAPPLE   X FIRE   START PAUSE     TOUCH: STICK + GRAPPLE + FIRE", VIEW_W / 2, 688, 15, "#e8f7ff");
+      this.outlined("ARROWS / WASD AIM    SPACE / C JUMP    Z / J GRAPPLE    X / K FIRE    P PAUSE", VIEW_W / 2, 660, 16, "#ffffff");
+      this.outlined("PAD: A JUMP   LB / B GRAPPLE   X / RT FIRE   START PAUSE     TOUCH: JUMP + GRAPPLE + FIRE", VIEW_W / 2, 688, 15, "#e8f7ff");
     } else {
       this.outlined("STAGE SELECT", VIEW_W / 2, 280, 36, "#ffffff");
       STAGES.forEach((stage, i) => {
@@ -1286,7 +1357,7 @@ export class Game {
     ctx.restore();
 
     if (this.hintTimer > 0 && this.screen === "play") {
-      this.outlined("NO JUMP  ·  AIM WITH MOVE  ·  HOLD GRAPPLE TO SWING  ·  UP REELS IN", VIEW_W / 2, 86, 20, "#ffffff");
+      this.outlined("JUMP TO DODGE  ·  AIM WITH MOVE  ·  HOLD GRAPPLE TO SWING  ·  UP REELS IN", VIEW_W / 2, 86, 20, "#ffffff");
     }
   }
 
@@ -1447,7 +1518,7 @@ export class Game {
     this.outlined(this.save.muted ? "SOUND: OFF" : "SOUND: ON", VIEW_W / 2, 450, 28, "#ffffff");
     this.outlined(this.showTouch ? "TOUCH CONTROLS: ON" : "TOUCH CONTROLS: OFF", VIEW_W / 2, 510, 28, "#ffffff");
     this.outlined("TITLE", VIEW_W / 2, 570, 28, "#ffffff");
-    this.outlined("Z GRAPPLE   X FIRE   DOWN+GRAPPLE DETACH   M MUTE", VIEW_W / 2, 640, 18, "#d7f7ff");
+    this.outlined("SPACE / C JUMP   Z GRAPPLE   X FIRE   DOWN+GRAPPLE DETACH   M MUTE", VIEW_W / 2, 640, 18, "#d7f7ff");
   }
 
   private drawGameOver(): void {
@@ -1602,6 +1673,7 @@ export class Game {
         enemies: this.enemies.filter((e) => e.alive).length,
         boss: this.boss ? { hp: this.boss.hp, plates: this.boss.plates, alive: this.boss.alive } : null,
         hp: this.player?.hp ?? 0,
+        audio: this.audio.snapshot(),
       }),
       setScreen: (screen: Screen) => { this.screen = screen; },
       giveScrap: (n: number) => { this.save.scrap += n; writeSave(this.save); },

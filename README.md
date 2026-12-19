@@ -1,6 +1,6 @@
 # Grapple Scrapper
 
-An original arcade action-platformer by Hullander Games. Cross floating junkyards with a magnet grapple arm — there is no jump button.
+An original arcade action-platformer by Hullander Games. Cross floating junkyards with a magnet grapple arm, and jump to dodge mech fire.
 
 ## Play
 
@@ -11,9 +11,9 @@ npm run dev
 
 ## Controls
 
-- Keyboard: Arrows / WASD move and aim, Z / J / Space grapple, X / K fire, Down + Grapple or release to detach, P / Esc pause, M mute
-- Gamepad: stick or D-pad aim, A / LB grapple, X / B / RB fire, Start pause
-- Touch: on-screen stick, GRAPPLE, and FIRE
+- Keyboard: Arrows / WASD move and aim, Space / C jump, Z / J grapple, X / K fire, Down + Grapple or release to detach, P / Esc pause, M mute. Up and W aim the grapple and do not jump.
+- Gamepad: stick or D-pad aim, A jump, LB / RB / B / Y grapple, X / RT fire, Start pause
+- Touch: on-screen stick, JUMP, GRAPPLE, and FIRE
 
 ## Scripts
 
