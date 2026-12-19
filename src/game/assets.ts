@@ -14,6 +14,8 @@ export interface GameAssets {
   boss: HTMLImageElement;
   flame: HTMLImageElement;
   furnace: HTMLImageElement;
+  sniper: HTMLImageElement;
+  dreadnoughtBoss: HTMLImageElement;
   girder: HTMLImageElement;
   hook: HTMLImageElement;
   claw: HTMLImageElement;
@@ -21,6 +23,7 @@ export interface GameAssets {
   burst: HTMLImageElement;
   sky: HTMLImageElement;
   foundry: HTMLImageElement;
+  dreadnought: HTMLImageElement;
   shop: HTMLImageElement;
 }
 
@@ -39,6 +42,8 @@ const FILES: Record<Exclude<keyof GameAssets, "heroRunFrames">, string> = {
   boss: "mech_boss.png",
   flame: "mech_flame.png",
   furnace: "mech_furnace.png",
+  sniper: "mech_sniper.png",
+  dreadnoughtBoss: "mech_dreadnought.png",
   girder: "girder.png",
   hook: "hook.png",
   claw: "claw.png",
@@ -46,6 +51,7 @@ const FILES: Record<Exclude<keyof GameAssets, "heroRunFrames">, string> = {
   burst: "burst.png",
   sky: "sky.jpg",
   foundry: "foundry.jpg",
+  dreadnought: "dreadnought.jpg",
   shop: "shop.jpg",
 };
 

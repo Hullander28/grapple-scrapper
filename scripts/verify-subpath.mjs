@@ -18,6 +18,7 @@ const mime = {
   ".jpg": "image/jpeg",
   ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
 };
 
 const server = http.createServer((req, res) => {

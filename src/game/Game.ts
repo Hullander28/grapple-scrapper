@@ -13,8 +13,44 @@ import {
 import { ControlsUi } from "./controlsUi";
 import { checkpointReached, respawnAtCheckpoint } from "./checkpoint";
 import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
+import {
+  betterBossRushTime,
+  formatRushTime,
+  nextBossRushIndex,
+  restoreBossRushHealth,
+} from "./bossRush";
+import {
+  DREADNOUGHT_HP,
+  dreadnoughtFireCooldown,
+  dreadnoughtPhase,
+  dreadnoughtSlamCooldown,
+  dreadnoughtSlamHits,
+  laserPulse,
+  turbinePulse,
+} from "./dreadnought";
 import { endlessRepairDue, endlessWaveBonus, endlessWaveSpawns } from "./endless";
 import { FLAME_LIFE, FLAME_TELEGRAPH, flameJet, flameReady, slagPulse } from "./flame";
+import { hardCooldown, hardSpeed, scrapMultiplier } from "./hardMode";
+import {
+  absorbShieldHit,
+  canDoubleJump,
+  createShield,
+  DOUBLE_JUMP_SPEED,
+  EMP_DAMAGE,
+  EMP_STUN,
+  empHits,
+  slamReady,
+  tickShield,
+  type ShieldState,
+} from "./powers";
+import {
+  crouchDodgesSniper,
+  SNIPER_SHOT_H,
+  SNIPER_SHOT_SPEED,
+  SNIPER_TELEGRAPH,
+  sniperReady,
+  sniperShotY,
+} from "./sniper";
 import { gameplayTouchVisible } from "./layout";
 import {
   AUDIO_BACK,
@@ -27,9 +63,17 @@ import {
   PAUSE_BUTTONS,
   pauseActionAt,
   SHOP_CONTINUE,
+  SELECT_HARD,
+  shopCardRect,
+  shopItemAt,
   STAGE_SELECT_BACK,
   STAGE_SELECT_RESET,
+  stageCardRect,
+  stageSelectAt,
   stageSelectBackHit,
+  TITLE_BOSS_RUSH,
+  TITLE_HARD,
+  VICTORY_SELECT,
   VICTORY_TITLE,
   type HintLabels,
 } from "./menus";
@@ -60,7 +104,7 @@ import {
   selectHeroPose,
 } from "./run";
 import { Input, type InputState } from "./input";
-import { ENDLESS_ARENA, STAGES, type StageDef } from "./levels";
+import { BOSS_RUSH_ARENAS, ENDLESS_ARENA, STAGES, type StageDef } from "./levels";
 import {
   aimVector,
   canMountLedge,
@@ -88,8 +132,11 @@ import {
   canSelectStage,
   hasProgress,
   loadSave,
+  LAST_STAGE,
+  markHardBeaten,
   markStageBeaten,
   maxHealth,
+  recordBossRushTime,
   recordEndless,
   recordStageRank,
   reelSpeed,
@@ -117,7 +164,7 @@ const VIEW_W = 1280;
 const VIEW_H = 720;
 const DT = 1 / 60;
 
-type Screen = "title" | "select" | "play" | "pause" | "shop" | "gameover" | "victory" | "controls" | "clear" | "audio";
+type Screen = "title" | "select" | "play" | "pause" | "shop" | "gameover" | "victory" | "controls" | "clear" | "audio" | "rushclear";
 type GrappleMode = "idle" | "flying" | "swing" | "pull" | "retract";
 
 interface Player {
@@ -138,7 +185,7 @@ interface Player {
 }
 
 interface Enemy {
-  kind: "scout" | "riot" | "hover" | "flame" | "furnace";
+  kind: "scout" | "riot" | "hover" | "flame" | "furnace" | "sniper";
   x: number;
   y: number;
   w: number;
@@ -155,6 +202,9 @@ interface Enemy {
   walk: number;
   recoil: number;
   windup: number;
+  stun: number;
+  aimX: number;
+  aimY: number;
 }
 
 interface Shot {
@@ -170,6 +220,7 @@ interface Shot {
   heavy?: boolean;
   flame?: boolean;
   arc?: boolean;
+  sniper?: boolean;
 }
 
 interface Particle {
@@ -209,7 +260,7 @@ interface Boss {
   recoil: number;
   slamCd: number;
   slamWarn: number;
-  kind: "core" | "furnace";
+  kind: "core" | "furnace" | "dreadnought";
   lunge: number;
 }
 
@@ -242,6 +293,9 @@ const SHOP_ITEMS: { id: UpgradeId; name: string; blurb: string }[] = [
   { id: "spread", name: "SPREAD SHOT", blurb: "Three-way fire" },
   { id: "armor", name: "REINFORCED HULL", blurb: "+2 health pips" },
   { id: "overcharge", name: "MAGNET OVERCHARGE", blurb: "Stronger rip" },
+  { id: "thrusters", name: "THRUSTER BOOTS", blurb: "Double jump" },
+  { id: "slam", name: "EMP GROUND-SLAM", blurb: "Air crouch slam" },
+  { id: "shield", name: "ENERGY SHIELD", blurb: "Absorb one hit" },
   { id: "repair", name: "HULL REPAIR", blurb: "Full repair" },
 ];
 
@@ -299,6 +353,17 @@ export class Game {
   private runFrame = 0;
   private prevFeet = 0;
   private departPlat: Rect | null = null;
+  private bossRush = false;
+  private bossRushIndex = 0;
+  private bossRushTime = 0;
+  private rushAdvance = 0;
+  private airJumps = 0;
+  private airTime = 0;
+  private slamFromSwing = false;
+  private slamming = false;
+  private empFlash = 0;
+  private shield: ShieldState = createShield(false);
+  private prevDown = false;
   private shopFromStage = 1;
   private shopIndex = 0;
   private shopNote = "";
@@ -420,7 +485,7 @@ export class Game {
 
   private applyMenuDeck(): void {
     const portrait = document.body.dataset.layout === "portrait";
-    const menuScreens = ["title", "select", "pause", "audio", "shop", "clear", "gameover", "victory"];
+    const menuScreens = ["title", "select", "pause", "audio", "shop", "clear", "gameover", "victory", "rushclear"];
     const show = portrait && menuScreens.includes(this.screen);
     this.menuDeck.hidden = !show;
     if (!show) {
@@ -432,7 +497,7 @@ export class Game {
       this.menuDeck.style.top = deck.style.top;
       this.menuDeck.style.height = deck.style.height;
     }
-    const signature = `${this.screen}|${this.save.muted}|${this.showTouch}|${this.save.unlockedStage}|${this.resetArmed}|${this.shopFromStage}|${this.endless}|${Math.round(this.save.musicVolume * 100)}|${Math.round(this.save.sfxVolume * 100)}|${hasProgress(this.save)}|${this.save.scrap}|${JSON.stringify(this.save.upgrades)}|${this.shopNote}`;
+    const signature = `${this.screen}|${this.save.muted}|${this.showTouch}|${this.save.unlockedStage}|${this.resetArmed}|${this.shopFromStage}|${this.endless}|${Math.round(this.save.musicVolume * 100)}|${Math.round(this.save.sfxVolume * 100)}|${hasProgress(this.save)}|${this.save.scrap}|${JSON.stringify(this.save.upgrades)}|${this.shopNote}|${this.save.hardMode}|${this.bossRush}`;
     if (this.menuDeck.dataset.signature === signature) return;
     this.menuDeck.dataset.signature = signature;
     this.menuDeck.innerHTML = this.menuDeckMarkup();
@@ -444,17 +509,21 @@ export class Game {
         <button class="wide" type="button" data-menu="play">${hasProgress(this.save) ? "CONTINUE" : "PLAY"}</button>
         <button class="wide" type="button" data-menu="select">STAGE SELECT</button>
         <button class="wide" type="button" data-menu="endless">ENDLESS MODE</button>
+        <button class="wide" type="button" data-menu="bossrush">BOSS RUSH</button>
         <button type="button" data-menu="controls">CONTROLS</button>
         <button type="button" data-menu="audio">AUDIO</button>
+        <button class="wide" type="button" data-menu="hard">${this.save.hardMode ? "HARD MODE" : "NORMAL MODE"}</button>
         <button class="wide" type="button" data-menu="mute">${this.save.muted ? "SOUND: OFF" : "SOUND: ON"}</button>
       `;
     }
     if (this.screen === "select") {
-      const stages = [1, 2, 3, 4].map((id) => {
+      const stages = [1, 2, 3, 4, 5].map((id) => {
         const locked = !canSelectStage(this.save, id);
-        return `<button type="button" data-menu="stage-${id}" ${locked ? "disabled" : ""}>${locked ? `STAGE ${id} LOCKED` : `STAGE ${id}`}</button>`;
+        const gold = this.save.hardBeatenStages.includes(id) ? " GOLD" : "";
+        return `<button type="button" data-menu="stage-${id}" ${locked ? "disabled" : ""}>${locked ? `STAGE ${id} LOCKED` : `STAGE ${id}${gold}`}</button>`;
       }).join("");
       return `${stages}
+        <button class="wide" type="button" data-menu="hard">${this.save.hardMode ? "HARD MODE" : "NORMAL MODE"}</button>
         <button class="wide" type="button" data-menu="back">BACK</button>
         <button class="wide" type="button" data-menu="reset">${this.resetArmed ? "CONFIRM RESET" : "RESET SAVE"}</button>`;
     }
@@ -489,16 +558,21 @@ export class Game {
       }).join("");
       return `${items}
         <p class="wide shop-note">${this.shopNote}  ·  ${this.save.scrap} BOLTS</p>
-        <button class="wide" type="button" data-menu="continue">${this.shopFromStage >= 4 ? "FINISH RUN" : "CONTINUE"}</button>`;
+        <button class="wide" type="button" data-menu="continue">${this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE"}</button>`;
     }
     if (this.screen === "clear") return `<button class="wide" type="button" data-menu="shop">SCRAP SHOP</button>`;
     if (this.screen === "gameover") {
       return `
-        <button class="wide" type="button" data-menu="retry">${this.endless ? "RETRY ENDLESS" : "RETRY"}</button>
+        <button class="wide" type="button" data-menu="retry">${this.bossRush ? "RETRY BOSS RUSH" : this.endless ? "RETRY ENDLESS" : "RETRY"}</button>
         <button class="wide" type="button" data-menu="title">TITLE</button>
       `;
     }
-    if (this.screen === "victory") return `<button class="wide" type="button" data-menu="title">TITLE</button>`;
+    if (this.screen === "victory" || this.screen === "rushclear") {
+      return `
+        <button class="wide" type="button" data-menu="select">STAGE SELECT</button>
+        <button class="wide" type="button" data-menu="title">TITLE</button>
+      `;
+    }
     return "";
   }
 
@@ -520,6 +594,8 @@ export class Game {
     if (action === "play") this.beginFromTitle();
     else if (action === "select") this.screen = "select";
     else if (action === "endless") this.startEndless();
+    else if (action === "bossrush") this.startBossRush();
+    else if (action === "hard") this.toggleHard();
     else if (action === "controls") this.openControls(this.screen === "pause" ? "pause" : "title");
     else if (action === "audio") this.openAudio(this.screen === "pause" ? "pause" : "title");
     else if (action === "mute") this.toggleMute();
@@ -534,10 +610,10 @@ export class Game {
       this.screen = "play";
       this.audio.setHeld(false);
       void this.audio.unlock();
-    } else if (action === "restart") this.endless ? this.startEndless() : this.startStage(this.stage.id);
+    } else if (action === "restart") this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.startStage(this.stage.id);
     else if (action === "touch") this.toggleTouch();
     else if (action === "title") this.goTitle();
-    else if (action === "retry") this.endless ? this.startEndless() : this.respawn();
+    else if (action === "retry") this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.respawn();
     else if (action === "shop" || action === "continue") {
       if (this.screen === "clear") this.leaveClear();
       else this.leaveShop();
@@ -577,7 +653,7 @@ export class Game {
   }
 
   private musicScreen(): boolean {
-    return this.screen === "play" || this.screen === "title" || this.screen === "select" || this.screen === "shop" || this.screen === "audio";
+    return this.screen === "play" || this.screen === "title" || this.screen === "select" || this.screen === "shop" || this.screen === "audio" || this.screen === "rushclear";
   }
 
   private goTitle(): void {
@@ -593,13 +669,19 @@ export class Game {
     if (this.screen === "controls") {
       return;
     } else if (this.screen === "title") {
-      if (y > 322 && y < 378) this.beginFromTitle();
+      if (hitRect(x, y, TITLE_HARD)) this.toggleHard();
+      else if (hitRect(x, y, TITLE_BOSS_RUSH)) this.startBossRush();
+      else if (y > 322 && y < 378) this.beginFromTitle();
       else if (y > 378 && y < 432) this.screen = "select";
       else if (y > 432 && y < 486) this.startEndless();
       else if (y > 486 && y < 540) this.openControls("title");
       else if (y > 540 && y < 594) this.openAudio("title");
       else if (y > 594 && y < 648) this.toggleMute();
     } else if (this.screen === "select") {
+      if (hitRect(x, y, SELECT_HARD)) {
+        this.toggleHard();
+        return;
+      }
       if (stageSelectBackHit(x, y)) {
         this.goTitle();
         return;
@@ -608,10 +690,8 @@ export class Game {
         this.confirmReset();
         return;
       }
-      if (y > 320 && y < 520) {
-        const stage = Math.floor((x - 40) / 300) + 1;
-        if (canSelectStage(this.save, stage)) this.startStage(stage);
-      }
+      const stage = stageSelectAt(x, y, STAGES.length);
+      if (stage && canSelectStage(this.save, stage)) this.startStage(stage);
     } else if (this.screen === "audio") {
       this.handleAudioPointer(x, y);
     } else if (this.screen === "clear") {
@@ -619,8 +699,8 @@ export class Game {
     } else if (this.screen === "shop") {
       if (hitRect(x, y, SHOP_CONTINUE) || y > 620) this.leaveShop();
       else {
-        const idx = Math.floor((x - 70) / 165);
-        if (idx >= 0 && idx < SHOP_ITEMS.length) {
+        const idx = shopItemAt(x, y, SHOP_ITEMS.length);
+        if (idx != null) {
           this.shopIndex = idx;
           this.buySelected();
         }
@@ -631,17 +711,18 @@ export class Game {
         this.screen = "play";
         this.audio.setHeld(false);
         void this.audio.unlock();
-      } else if (action === "restart") this.endless ? this.startEndless() : this.startStage(this.stage.id);
+      } else if (action === "restart") this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.startStage(this.stage.id);
       else if (action === "controls") this.openControls("pause");
       else if (action === "audio") this.openAudio("pause");
       else if (action === "mute") this.toggleMute();
       else if (action === "touch") this.toggleTouch();
       else if (action === "title") this.goTitle();
     } else if (this.screen === "gameover") {
-      if (hitRect(x, y, GAMEOVER_RETRY)) this.endless ? this.startEndless() : this.respawn();
+      if (hitRect(x, y, GAMEOVER_RETRY)) this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.respawn();
       else if (hitRect(x, y, GAMEOVER_TITLE)) this.goTitle();
-    } else if (this.screen === "victory") {
-      if (hitRect(x, y, VICTORY_TITLE)) this.goTitle();
+    } else if (this.screen === "victory" || this.screen === "rushclear") {
+      if (hitRect(x, y, VICTORY_SELECT)) this.screen = "select";
+      else if (hitRect(x, y, VICTORY_TITLE)) this.goTitle();
     }
   }
 
@@ -662,7 +743,7 @@ export class Game {
 
   private beginFromTitle(): void {
     this.audio.ui();
-    this.startStage(Math.min(this.save.unlockedStage, 4));
+    this.startStage(Math.min(this.save.unlockedStage, LAST_STAGE));
   }
 
   private openAudio(from: "title" | "pause"): void {
@@ -731,11 +812,28 @@ export class Game {
 
   startStage(id: number): void {
     this.endless = false;
+    this.bossRush = false;
     this.beginStage(STAGES[id - 1]);
+  }
+
+  startBossRush(): void {
+    this.endless = false;
+    this.bossRush = true;
+    this.bossRushIndex = 0;
+    this.bossRushTime = 0;
+    this.rushAdvance = 0;
+    this.beginStage(BOSS_RUSH_ARENAS[0]);
+  }
+
+  private toggleHard(): void {
+    this.save.hardMode = !this.save.hardMode;
+    writeSave(this.save);
+    this.audio.ui();
   }
 
   startEndless(): void {
     this.endless = true;
+    this.bossRush = false;
     this.endlessWave = 0;
     this.endlessScore = 0;
     this.beginStage(ENDLESS_ARENA);
@@ -743,7 +841,14 @@ export class Game {
   }
 
   private beginStage(stage: StageDef): void {
-    this.stage = stage;
+    this.stage = {
+      ...stage,
+      platforms: stage.platforms.map((plat) => ({
+        ...plat,
+        baseX: plat.baseX ?? plat.x,
+        baseY: plat.baseY ?? plat.y,
+      })),
+    };
     this.screen = "play";
     this.jumpMemory = createJumpMemory();
     this.runDistance = 0;
@@ -784,7 +889,14 @@ export class Game {
     this.secretsFound = 0;
     this.flames = [];
     this.waveBreak = 0;
-    this.crushers = stage.hazards
+    this.airJumps = this.save.upgrades.thrusters ? 1 : 0;
+    this.airTime = 0;
+    this.slamFromSwing = false;
+    this.slamming = false;
+    this.empFlash = 0;
+    this.shield = createShield(this.save.upgrades.shield);
+    this.prevDown = false;
+    this.crushers = this.stage.hazards
       .filter((h) => h.kind === "crusher")
       .map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h, baseY: h.y, travel: h.travel ?? 140, t: Math.random() * 4 }));
     this.shots = [];
@@ -795,9 +907,11 @@ export class Game {
     this.latch = null;
     this.hintTimer = stage.id === 1 ? 7 : 3.5;
     this.boss = stage.boss
-      ? stage.foundry
-        ? { x: 5680, y: 650, w: 196, h: 220, hp: 34, maxHp: 34, plates: 0, flash: 0, cooldown: 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "furnace", lunge: 0 }
-        : { x: 5480, y: 650, w: 176, h: 210, hp: 28, maxHp: 28, plates: 3, flash: 0, cooldown: 1.2, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.4, slamWarn: 0, kind: "core", lunge: 0 }
+      ? stage.dreadnought
+        ? { x: 6120, y: 640, w: 210, h: 230, hp: DREADNOUGHT_HP, maxHp: DREADNOUGHT_HP, plates: 0, flash: 0, cooldown: 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "dreadnought", lunge: 0 }
+        : stage.foundry
+          ? { x: 5680, y: 650, w: 196, h: 220, hp: 34, maxHp: 34, plates: 0, flash: 0, cooldown: 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "furnace", lunge: 0 }
+          : { x: 5480, y: 650, w: 176, h: 210, hp: 28, maxHp: 28, plates: 3, flash: 0, cooldown: 1.2, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.4, slamWarn: 0, kind: "core", lunge: 0 }
       : null;
     this.rebuildAnchors();
     this.camera.x = 0;
@@ -807,7 +921,7 @@ export class Game {
   }
 
   private spawnEnemy(kind: Enemy["kind"], x: number, y: number): Enemy {
-    const size = kind === "scout" ? { w: 58, h: 64 } : kind === "riot" ? { w: 78, h: 92 } : kind === "flame" ? { w: 86, h: 98 } : kind === "furnace" ? { w: 120, h: 140 } : { w: 70, h: 96 };
+    const size = kind === "scout" ? { w: 58, h: 64 } : kind === "riot" ? { w: 78, h: 92 } : kind === "flame" ? { w: 86, h: 98 } : kind === "furnace" ? { w: 120, h: 140 } : kind === "sniper" ? { w: 78, h: 92 } : { w: 70, h: 96 };
     return {
       kind,
       x,
@@ -815,7 +929,7 @@ export class Game {
       w: size.w,
       h: size.h,
       vx: kind === "hover" ? 40 : 36,
-      hp: kind === "scout" ? 2 : kind === "riot" ? 4 : kind === "flame" ? 6 : kind === "furnace" ? 12 : 3,
+      hp: kind === "scout" ? 2 : kind === "riot" ? 4 : kind === "flame" ? 6 : kind === "furnace" ? 12 : kind === "sniper" ? 5 : 3,
       shielded: kind === "riot",
       facing: -1,
       cooldown: 1 + Math.random(),
@@ -826,6 +940,9 @@ export class Game {
       walk: Math.random() * Math.PI,
       recoil: 0,
       windup: 0,
+      stun: 0,
+      aimX: x,
+      aimY: y,
     };
   }
 
@@ -883,7 +1000,7 @@ export class Game {
       this.audio.setTheme("title");
       this.audio.setHeld(false);
       if (input.left && this.menuIndex > 0) this.menuIndex--;
-      if (input.right && this.menuIndex < 3) this.menuIndex++;
+      if (input.right && this.menuIndex < STAGES.length - 1) this.menuIndex++;
       if (input.confirmPressed) {
         const id = this.menuIndex + 1;
         if (canSelectStage(this.save, id)) this.startStage(id);
@@ -938,11 +1055,11 @@ export class Game {
     }
     if (this.screen === "gameover") {
       this.audio.setHeld(true);
-      if (input.confirmPressed) this.endless ? this.startEndless() : this.respawn();
+      if (input.confirmPressed) this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.respawn();
       if (input.pausePressed) this.goTitle();
       return;
     }
-    if (this.screen === "victory") {
+    if (this.screen === "victory" || this.screen === "rushclear") {
       this.audio.setHeld(true);
       if (input.confirmPressed || input.pausePressed) this.goTitle();
       return;
@@ -979,9 +1096,15 @@ export class Game {
     if (input.right) p.facing = 1;
 
     const latched = this.grappleMode === "swing" || this.grappleMode === "pull";
+    this.updateMovingPlatforms(dt);
     this.updateCrouch(input);
     this.jumpMemory = tickJumpMemory(this.jumpMemory, p.onGround, input.jumpPressed, dt);
     if (canConsumeJump(this.jumpMemory, latched)) this.performJump();
+    else if (input.jumpPressed && canDoubleJump(this.save.upgrades.thrusters, p.onGround, this.airJumps, latched)) this.performDoubleJump();
+    if (!p.onGround && input.down && !this.prevDown && slamReady(this.save.upgrades.slam, p.onGround, this.airTime, this.slamFromSwing || latched)) {
+      this.startEmpSlam();
+    }
+    this.prevDown = input.down;
     if (latched && (input.down && input.grapplePressed || !input.grapple)) {
       this.releaseGrapple(true);
     } else if (!latched && input.grapplePressed && this.grappleMode === "idle") {
@@ -1012,18 +1135,31 @@ export class Game {
     this.updateCaches();
     this.updateFlames(dt);
     this.updateSlag();
+    this.updateSkyHazards();
     this.updateCheckpoints();
     this.updateEndless(dt);
+    this.updateBossRush(dt);
     this.updateParticles(dt);
     this.followCamera();
     this.rebuildAnchors();
-    const bossFight = Boolean(this.boss?.alive && p.x > 4300);
+    this.shield = tickShield(this.shield, this.save.upgrades.shield, dt);
+    this.empFlash = Math.max(0, this.empFlash - dt);
+    if (p.onGround) {
+      this.airTime = 0;
+      this.slamFromSwing = false;
+      this.airJumps = this.save.upgrades.thrusters ? 1 : 0;
+      if (this.slamming) this.finishEmpSlam();
+    } else {
+      this.airTime += dt;
+      if (latched) this.slamFromSwing = true;
+    }
+    const bossFight = Boolean(this.boss?.alive && (this.bossRush || p.x > 4300));
     this.audio.setTheme(stageTheme(this.stage.id, bossFight, this.endless));
 
     if (p.y > this.stage.height + 40) this.killPlayer();
     if (p.hp <= 0) this.killPlayer();
 
-    if (!this.endless) {
+    if (!this.endless && !this.bossRush) {
       if (this.boss && !this.boss.alive && p.x > this.stage.exitX - 40) this.clearStage();
       else if (!this.stage.boss && p.x > this.stage.exitX) this.clearStage();
     }
@@ -1588,6 +1724,80 @@ export class Game {
     this.audio.jump();
   }
 
+  private performDoubleJump(): void {
+    const p = this.player;
+    this.airJumps -= 1;
+    p.vy = -DOUBLE_JUMP_SPEED;
+    p.onGround = false;
+    this.audio.jump();
+    this.sparks(p.x + 8, p.y + p.h, "#7af6ff", 8, 140);
+    this.sparks(p.x + p.w - 8, p.y + p.h, "#ffe27a", 8, 140);
+    for (const side of [-1, 1]) {
+      this.particles.push({
+        x: p.x + p.w / 2 + side * 12,
+        y: p.y + p.h - 4,
+        vx: side * 30,
+        vy: 80 + Math.random() * 40,
+        life: 0.28,
+        max: 0.28,
+        color: side < 0 ? "#7af6ff" : "#ffe27a",
+        size: 8,
+      });
+    }
+  }
+
+  private startEmpSlam(): void {
+    const p = this.player;
+    this.slamming = true;
+    this.setCrouch(false);
+    if (this.grappleMode !== "idle") this.releaseGrapple(false);
+    p.vy = 1180;
+    p.vx *= 0.35;
+  }
+
+  private finishEmpSlam(): void {
+    this.slamming = false;
+    const p = this.player;
+    const origin = { x: p.x + p.w / 2, y: p.y + p.h };
+    this.empFlash = 0.45;
+    this.shake = Math.max(this.shake, 12);
+    for (const enemy of this.enemies) {
+      if (!enemy.alive || !empHits(origin, enemy)) continue;
+      enemy.hp -= EMP_DAMAGE;
+      enemy.stun = EMP_STUN;
+      enemy.flash = 0.2;
+      if (enemy.hp <= 0) this.killEnemy(enemy);
+    }
+    if (this.boss?.alive && empHits(origin, this.boss) && this.boss.plates <= 0) {
+      this.boss.hp -= EMP_DAMAGE;
+      this.boss.flash = 0.2;
+      if (this.boss.hp <= 0) this.killBoss();
+    }
+    this.sparks(origin.x, origin.y, "#7af6ff", 18, 240);
+    this.audio.explosion();
+  }
+
+  private updateMovingPlatforms(dt: number): void {
+    const p = this.player;
+    for (const plat of this.stage.platforms) {
+      if (!plat.moveX && !plat.moveY) continue;
+      const prevX = plat.x;
+      const prevY = plat.y;
+      const speed = plat.moveSpeed ?? 1;
+      const baseX = plat.baseX ?? plat.x;
+      const baseY = plat.baseY ?? plat.y;
+      if (plat.moveX) plat.x = baseX + Math.sin(this.time * speed) * plat.moveX;
+      if (plat.moveY) plat.y = baseY + Math.sin(this.time * speed) * plat.moveY;
+      const feet = p.y + p.h;
+      const onPlat = p.onGround && p.x + p.w > prevX + 4 && p.x < prevX + plat.w - 4 && Math.abs(feet - prevY) < 8;
+      if (onPlat) {
+        p.x += plat.x - prevX;
+        p.y += plat.y - prevY;
+      }
+    }
+    void dt;
+  }
+
   private playerRect(): Rect {
     const p = this.player;
     return { x: p.x, y: p.y, w: p.w, h: p.h };
@@ -1653,13 +1863,19 @@ export class Game {
       e.recoil = fireRecoil(e.recoil, dt);
       e.cooldown -= dt;
       e.phase += dt;
+      e.stun = Math.max(0, e.stun - dt);
       e.facing = p.x < e.x ? -1 : 1;
+      if (e.stun > 0) {
+        const ground = this.groundBelow(e.x + e.w / 2, e.y + e.h);
+        if (e.kind !== "hover" && ground != null) e.y = ground - e.h;
+        continue;
+      }
       if (e.kind === "hover") {
-        e.x += e.vx * dt;
+        e.x += hardSpeed(e.vx, this.save.hardMode) * dt;
         if (Math.abs(e.x - e.homeX) > 120) e.vx *= -1;
         e.y += Math.sin(e.phase * 2.2) * 18 * dt;
       } else {
-        const speed = e.kind === "riot" || e.kind === "flame" || e.kind === "furnace" ? 28 : 46;
+        const speed = hardSpeed(e.kind === "riot" || e.kind === "flame" || e.kind === "furnace" || e.kind === "sniper" ? 28 : 46, this.save.hardMode);
         const prevWalk = e.walk;
         const nextX = e.x + e.facing * speed * dt;
         const footX = nextX + (e.facing > 0 ? e.w + 2 : -2);
@@ -1677,18 +1893,43 @@ export class Game {
         const winding = e.windup > 0;
         e.windup = Math.max(0, e.windup - dt);
         if (winding && e.windup <= 0) {
-          e.cooldown = 2.1;
+          e.cooldown = hardCooldown(2.1, this.save.hardMode);
           e.recoil = 0.2;
           const jet = flameJet(e, false);
           this.flames.push({ ...jet, life: FLAME_LIFE });
           this.audio.flame();
           this.sparks(jet.x + jet.w / 2, jet.y + jet.h / 2, "#ff9a3c", 10, 180);
         } else if (!winding && flameReady(Math.abs(p.x - e.x), e.cooldown)) {
-          e.windup = FLAME_TELEGRAPH;
-          e.cooldown = FLAME_TELEGRAPH;
+          e.windup = hardCooldown(FLAME_TELEGRAPH, this.save.hardMode);
+          e.cooldown = e.windup;
+        }
+      } else if (e.kind === "sniper") {
+        const winding = e.windup > 0;
+        e.windup = Math.max(0, e.windup - dt);
+        e.aimX = p.x + p.w / 2;
+        e.aimY = sniperShotY(p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h));
+        if (winding && e.windup <= 0) {
+          e.cooldown = hardCooldown(1.7, this.save.hardMode);
+          e.recoil = 0.2;
+          this.shots.push({
+            x: e.x + e.w / 2,
+            y: e.aimY,
+            vx: Math.sign(e.aimX - (e.x + e.w / 2) || 1) * hardSpeed(SNIPER_SHOT_SPEED, this.save.hardMode),
+            vy: 0,
+            w: 28,
+            h: SNIPER_SHOT_H,
+            friendly: false,
+            damage: 1,
+            life: 1.8,
+            sniper: true,
+          });
+          this.audio.flame();
+        } else if (!winding && sniperReady(Math.abs(p.x - e.x), e.cooldown)) {
+          e.windup = SNIPER_TELEGRAPH;
+          e.cooldown = e.windup;
         }
       } else if (e.cooldown <= 0 && Math.abs(p.x - e.x) < 520) {
-        e.cooldown = e.kind === "riot" || e.kind === "furnace" ? 1.8 : 1.35;
+        e.cooldown = hardCooldown(e.kind === "riot" || e.kind === "furnace" ? 1.8 : 1.35, this.save.hardMode);
         const sx = e.x + e.w / 2;
         const dx = p.x + p.w / 2 - sx;
         const feet = p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h);
@@ -1733,7 +1974,7 @@ export class Game {
     boss.telegraph = bossTelegraph(boss.cooldown);
     boss.slamCd -= dt;
     boss.slamWarn = boss.slamCd < 0.55 ? 1 - Math.max(0, boss.slamCd) / 0.55 : 0;
-    const home = boss.kind === "furnace" ? 5680 : 5380;
+    const home = boss.kind === "dreadnought" ? 6120 : boss.kind === "furnace" ? 5680 : 5380;
     const sway = Math.sin(this.time * 0.7) * 40;
     if (boss.phase >= 2 && Math.random() < dt * 8) {
       this.particles.push({
@@ -1743,11 +1984,12 @@ export class Game {
         vy: -30 - Math.random() * 40,
         life: 0.45,
         max: 0.45,
-        color: boss.kind === "furnace" ? (Math.random() > 0.5 ? "#ff7a1a" : "#ffe27a") : (Math.random() > 0.5 ? "#8d99a8" : "#ffbf2e"),
+        color: boss.kind === "dreadnought" ? (Math.random() > 0.5 ? "#7af6ff" : "#c9a6ff") : boss.kind === "furnace" ? (Math.random() > 0.5 ? "#ff7a1a" : "#ffe27a") : (Math.random() > 0.5 ? "#8d99a8" : "#ffbf2e"),
         size: 3 + Math.random() * 3,
       });
     }
-    if (boss.kind === "furnace" && boss.hp <= boss.maxHp * 0.5) boss.phase = 2;
+    if ((boss.kind === "furnace" || boss.kind === "dreadnought") && boss.hp <= boss.maxHp * 0.5) boss.phase = 2;
+    if (boss.kind === "dreadnought") boss.phase = dreadnoughtPhase(boss.hp, boss.maxHp);
     if (boss.lunge > 0) {
       boss.lunge = Math.max(0, boss.lunge - dt);
       boss.x += (this.player.x < boss.x ? -1 : 1) * 260 * dt;
@@ -1755,17 +1997,23 @@ export class Game {
       boss.x += (home + sway - boss.x) * Math.min(1, dt * 5);
     }
     if (boss.slamCd <= 0) {
-      boss.slamCd = boss.phase >= 2 ? (boss.kind === "furnace" ? 2.1 : 2.6) : (boss.kind === "furnace" ? 2.8 : 3.4);
+      boss.slamCd = boss.kind === "dreadnought"
+        ? dreadnoughtSlamCooldown(boss.phase, this.save.hardMode)
+        : hardCooldown(boss.phase >= 2 ? (boss.kind === "furnace" ? 2.1 : 2.6) : (boss.kind === "furnace" ? 2.8 : 3.4), this.save.hardMode);
       boss.recoil = 0.22;
-      if (boss.kind === "furnace") boss.lunge = 0.35;
+      if (boss.kind === "furnace" || boss.kind === "dreadnought") boss.lunge = 0.35;
       this.shake = Math.max(this.shake, 11);
-      this.sparks(boss.x + boss.w / 2, boss.y + boss.h, "#ffbf2e", 12, 200);
+      this.sparks(boss.x + boss.w / 2, boss.y + boss.h, boss.kind === "dreadnought" ? "#7af6ff" : "#ffbf2e", 12, 200);
       const p = this.player;
-      if (p.onGround && Math.abs(p.x - boss.x) < 220) this.hurt(1);
+      if (boss.kind === "dreadnought") {
+        if (dreadnoughtSlamHits(p.x, boss.x, p.onGround, boss.phase)) this.hurt(1);
+      } else if (p.onGround && Math.abs(p.x - boss.x) < 220) this.hurt(1);
     }
     if (boss.cooldown <= 0) {
-      boss.cooldown = boss.phase === 1 ? 1.5 : 1.05;
-      if (boss.kind === "furnace" && boss.phase >= 2) boss.cooldown = 0.82;
+      boss.cooldown = boss.kind === "dreadnought"
+        ? dreadnoughtFireCooldown(boss.phase, this.save.hardMode)
+        : hardCooldown(boss.phase === 1 ? 1.5 : 1.05, this.save.hardMode);
+      if (boss.kind === "furnace" && boss.phase >= 2) boss.cooldown = hardCooldown(0.82, this.save.hardMode);
       boss.recoil = 0.18;
       const p = this.player;
       const sx = boss.x + 30;
@@ -1773,18 +2021,28 @@ export class Game {
       const dx = p.x - sx;
       const dy = p.y - sy;
       const len = Math.hypot(dx, dy) || 1;
-      this.shots.push({
-        x: sx, y: sy, vx: (dx / len) * 300, vy: boss.kind === "furnace" ? -180 : (dy / len) * 300,
-        w: 14, h: 14, friendly: false, damage: 1, life: 2.4, arc: boss.kind === "furnace",
-      });
-      if (boss.phase >= 2) {
+      if (boss.kind === "dreadnought") {
+        const dir = p.x < boss.x ? -1 : 1;
+        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 54, vx: dir * hardSpeed(340, this.save.hardMode), vy: 0, w: 22, h: 8, friendly: false, damage: 1, life: 2.2, sniper: true });
+        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 70, vx: dir * hardSpeed(280, this.save.hardMode), vy: boss.phase >= 2 ? -80 : -40, w: 16, h: 16, friendly: false, damage: 1, life: 2.4, arc: true });
+        if (boss.phase >= 2) {
+          this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 90, vx: dir * hardSpeed(300, this.save.hardMode), vy: 40, w: 14, h: 14, friendly: false, damage: 1, life: 2.2, arc: true });
+        }
+        this.sparks(boss.x + 70, boss.y + 70, "#7af6ff", 8, 160);
+      } else {
         this.shots.push({
-          x: sx, y: sy + 20, vx: -260, vy: boss.kind === "furnace" ? -120 : -40,
-          w: 12, h: 12, friendly: false, damage: 1, life: 2.2, arc: boss.kind === "furnace",
+          x: sx, y: sy, vx: (dx / len) * 300, vy: boss.kind === "furnace" ? -180 : (dy / len) * 300,
+          w: 14, h: 14, friendly: false, damage: 1, life: 2.4, arc: boss.kind === "furnace",
         });
-      }
-      if (boss.kind === "furnace" && boss.phase >= 2) {
-        this.sparks(boss.x + 70, boss.y + 80, "#ff7a1a", 8, 160);
+        if (boss.phase >= 2) {
+          this.shots.push({
+            x: sx, y: sy + 20, vx: -260, vy: boss.kind === "furnace" ? -120 : -40,
+            w: 12, h: 12, friendly: false, damage: 1, life: 2.2, arc: boss.kind === "furnace",
+          });
+        }
+        if (boss.kind === "furnace" && boss.phase >= 2) {
+          this.sparks(boss.x + 70, boss.y + 80, "#ff7a1a", 8, 160);
+        }
       }
     }
     if (overlaps(this.playerRect(), { x: boss.x, y: boss.y, w: boss.w, h: boss.h })) this.hurt(1);
@@ -1835,6 +2093,9 @@ export class Game {
           }
         }
       } else if (overlaps(rect, this.playerRect())) {
+        if (s.sniper && this.player.crouching && crouchDodgesSniper(this.player.x, this.player.y + this.player.h, rect)) {
+          continue;
+        }
         s.life = 0;
         this.hurt(s.damage);
       }
@@ -1849,7 +2110,7 @@ export class Game {
     this.sparks(e.x + e.w / 2, e.y + e.h / 2, "#ffe27a", 16, 260);
     this.debris.push(...scrapDebris(e.x + e.w / 2, e.y + e.h / 2, 8));
     this.floaters.push({ x: e.x, y: e.y, life: 0.45, kind: "burst", vx: 0, vy: 0, rot: 0 });
-    const drops = e.kind === "riot" || e.kind === "flame" ? 5 : e.kind === "hover" ? 4 : e.kind === "furnace" ? 8 : 3;
+    const drops = (e.kind === "riot" || e.kind === "flame" || e.kind === "sniper" ? 5 : e.kind === "hover" ? 4 : e.kind === "furnace" ? 8 : 3) * scrapMultiplier(this.save.hardMode);
     for (let i = 0; i < drops; i++) {
       this.pickups.push({ x: e.x + i * 16, y: e.y, taken: false });
     }
@@ -1866,7 +2127,8 @@ export class Game {
     this.sparks(this.boss.x + 80, this.boss.y + 90, "#ffffff", 18, 280);
     this.debris.push(...scrapDebris(this.boss.x + 80, this.boss.y + 90, 10));
     this.floaters.push({ x: this.boss.x + 20, y: this.boss.y + 40, life: 0.7, kind: "burst", vx: 0, vy: 0, rot: 0 });
-    this.award(20);
+    this.award(20 * scrapMultiplier(this.save.hardMode));
+    if (this.bossRush) this.rushAdvance = 1.15;
   }
 
   private updateCrushers(dt: number): void {
@@ -1888,6 +2150,36 @@ export class Game {
     if (hazard.kind === "lava") return overlaps(this.playerRect(), hazard);
     if (hazard.kind !== "slag") return false;
     return slagPulse(this.time, hazard.x * 0.01).hot && overlaps(this.playerRect(), this.hazardRect(hazard));
+  }
+
+  private updateSkyHazards(): void {
+    for (const hazard of this.stage.hazards) {
+      if (hazard.kind !== "turbine" && hazard.kind !== "laser") continue;
+      const pulse = hazard.kind === "turbine" ? turbinePulse(this.time, hazard.x * 0.01) : laserPulse(this.time, hazard.x * 0.02);
+      if (pulse.hot && overlaps(this.playerRect(), hazard)) this.hurt(1);
+    }
+  }
+
+  private updateBossRush(dt: number): void {
+    if (!this.bossRush || this.screen !== "play") return;
+    this.bossRushTime += dt;
+    if (this.rushAdvance <= 0) return;
+    this.rushAdvance -= dt;
+    if (this.rushAdvance > 0) return;
+    const next = nextBossRushIndex(this.bossRushIndex);
+    if (next == null) {
+      recordBossRushTime(this.save, this.bossRushTime);
+      this.save.bossRushBestTime = betterBossRushTime(this.save.bossRushBestTime, this.bossRushTime);
+      writeSave(this.save);
+      this.screen = "rushclear";
+      this.audio.setHeld(true);
+      return;
+    }
+    const hp = restoreBossRushHealth(this.player.hp, maxHealth(this.save));
+    this.bossRushIndex = next;
+    this.beginStage(BOSS_RUSH_ARENAS[next]);
+    this.player.hp = hp;
+    this.player.invuln = 1.2;
   }
 
   private updateSlag(): void {
@@ -1946,7 +2238,7 @@ export class Game {
       if (item.taken) continue;
       if (Math.hypot(item.x - (p.x + p.w / 2), item.y - (p.y + p.h / 2)) < 36) {
         item.taken = true;
-        this.award(item.secret ? 4 : 1);
+        this.award((item.secret ? 4 : 1) * scrapMultiplier(this.save.hardMode));
         this.audio.pickup();
         this.floaters.push({ x: item.x, y: item.y, life: 0.35, kind: "bolt", vx: 0, vy: -40, rot: 0 });
       }
@@ -1970,6 +2262,16 @@ export class Game {
   private hurt(amount: number): void {
     const p = this.player;
     if (p.invuln > 0) return;
+    const shield = absorbShieldHit(this.shield);
+    if (shield.absorbed) {
+      this.shield = shield.next;
+      p.invuln = 0.7;
+      p.hurtFlash = 0.16;
+      this.shake = 7;
+      this.sparks(p.x + p.w / 2, p.y + p.h / 2, "#7af6ff", 14, 200);
+      this.audio.hurt();
+      return;
+    }
     p.hp -= amount;
     this.damageTaken += amount;
     this.combo = breakCombo(this.combo);
@@ -2010,7 +2312,8 @@ export class Game {
 
   private clearStage(): void {
     markStageBeaten(this.save, this.stage.id);
-    this.award(12);
+    if (this.save.hardMode) markHardBeaten(this.save, this.stage.id);
+    this.award(12 * scrapMultiplier(this.save.hardMode));
     this.clearRank = rankStage({
       time: this.stageTime,
       secrets: this.secretsFound,
@@ -2057,7 +2360,7 @@ export class Game {
   }
 
   private leaveShop(): void {
-    if (this.shopFromStage >= 4) {
+    if (this.shopFromStage >= LAST_STAGE) {
       this.screen = "victory";
       return;
     }
@@ -2131,14 +2434,14 @@ export class Game {
       this.drawHud();
       if (this.screen === "pause") this.drawPause();
       if (this.screen === "gameover") this.drawGameOver();
-      if (this.screen === "victory") this.drawVictory();
+      if (this.screen === "victory" || this.screen === "rushclear") this.drawVictory();
       if (this.screen === "clear") this.drawClear();
     }
   }
 
   private drawSky(parallaxX: number, parallaxY: number): void {
     const ctx = this.ctx;
-    const img = this.stage?.foundry ? this.assets.foundry : this.assets.sky;
+    const img = this.stage?.dreadnought ? this.assets.dreadnought : this.stage?.foundry ? this.assets.foundry : this.assets.sky;
     const scale = Math.max(VIEW_W / img.width, VIEW_H / img.height) * 1.15;
     const w = img.width * scale;
     const h = img.height * scale;
@@ -2151,8 +2454,10 @@ export class Game {
   private drawTitle(): void {
     const ctx = this.ctx;
     this.drawSky(this.time * 30, 0);
-    ctx.drawImage(this.assets.heroSwing, 70, 250, 250, 290);
-    ctx.drawImage(this.assets.boss, 900, 280, 250, 300);
+    if (this.screen !== "select") {
+      ctx.drawImage(this.assets.heroSwing, 70, 250, 250, 290);
+      ctx.drawImage(this.assets.boss, 900, 280, 250, 300);
+    }
     this.outlined("GRAPPLE SCRAPPER", VIEW_W / 2, 120, 74, "#ffe27a");
     this.outlined("HULLANDER GAMES", VIEW_W / 2, 178, 28, "#ffffff");
     this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
@@ -2165,25 +2470,29 @@ export class Game {
       this.menuButton(VIEW_W / 2, 512, "CONTROLS");
       this.menuButton(VIEW_W / 2, 566, "AUDIO");
       this.menuButton(VIEW_W / 2, 620, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
+      this.menuButton(TITLE_BOSS_RUSH.x + TITLE_BOSS_RUSH.w / 2, TITLE_BOSS_RUSH.y + TITLE_BOSS_RUSH.h / 2, "BOSS RUSH", TITLE_BOSS_RUSH.w, TITLE_BOSS_RUSH.h);
+      this.menuButton(TITLE_HARD.x + TITLE_HARD.w / 2, TITLE_HARD.y + TITLE_HARD.h / 2, this.save.hardMode ? "HARD" : "NORMAL", TITLE_HARD.w, TITLE_HARD.h);
       const titleHint = menuHint("title", this.touchUi(), this.hintLabels());
       if (titleHint) this.outlined(titleHint, VIEW_W / 2, 688, 15, "#ffffff");
     } else {
-      this.outlined("STAGE SELECT", VIEW_W / 2, 268, 36, "#ffffff");
-      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 304, 18, "#ffe27a");
+      this.outlined("STAGE SELECT", VIEW_W / 2, 250, 36, "#ffffff");
+      this.menuButton(SELECT_HARD.x + SELECT_HARD.w / 2, SELECT_HARD.y + SELECT_HARD.h / 2, this.save.hardMode ? "HARD MODE" : "NORMAL MODE", SELECT_HARD.w, SELECT_HARD.h);
+      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 308, 16, "#ffe27a");
       STAGES.forEach((stage, i) => {
-        const x = 50 + i * 300;
+        const card = stageCardRect(i);
         const locked = !canSelectStage(this.save, stage.id);
         const beaten = this.save.beatenStages.includes(stage.id);
+        const gold = this.save.hardBeatenStages.includes(stage.id);
         const rank = this.save.stageRanks[String(stage.id)];
         ctx.fillStyle = locked ? "rgba(20,32,51,0.72)" : "rgba(16,40,68,0.82)";
-        ctx.strokeStyle = i === this.menuIndex ? "#ffe27a" : "#142033";
+        ctx.strokeStyle = i === this.menuIndex ? "#ffe27a" : gold ? "#ffd24a" : "#142033";
         ctx.lineWidth = 6;
-        this.roundRect(x, 330, 270, 180, 18);
+        this.roundRect(card.x, card.y, card.w, card.h, 18);
         ctx.fill();
         ctx.stroke();
-        this.outlined(locked ? "LOCKED" : beaten ? "BEATEN" : `STAGE ${stage.id}`, x + 135, 384, 24, locked ? "#9fb0c3" : "#ffe27a");
-        this.outlined(locked ? "???" : stage.name, x + 135, 424, 16, "#ffffff");
-        this.outlined(locked ? "CLEAR PREVIOUS" : rank ? `RANK ${rank}` : beaten ? "REPLAY" : "READY", x + 135, 464, 16, "#d7f7ff");
+        this.outlined(locked ? "LOCKED" : beaten ? "BEATEN" : `STAGE ${stage.id}`, card.x + card.w / 2, card.y + 42, 20, locked ? "#9fb0c3" : "#ffe27a");
+        this.outlined(locked ? "???" : stage.name, card.x + card.w / 2, card.y + 78, 13, "#ffffff");
+        this.outlined(locked ? "CLEAR PREVIOUS" : gold ? "GOLD" : rank ? `RANK ${rank}` : beaten ? "REPLAY" : "READY", card.x + card.w / 2, card.y + 114, 14, gold ? "#ffd24a" : "#d7f7ff");
       });
       this.menuButton(VIEW_W / 2, STAGE_SELECT_BACK.y + STAGE_SELECT_BACK.h / 2, "BACK");
       this.menuButton(VIEW_W / 2, STAGE_SELECT_RESET.y + STAGE_SELECT_RESET.h / 2, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE");
@@ -2203,6 +2512,8 @@ export class Game {
     for (const hazard of this.stage.hazards) {
       if (hazard.kind === "lava") this.drawLava(hazard.x, hazard.y, hazard.w, hazard.h);
       if (hazard.kind === "slag") this.drawSlag(hazard);
+      if (hazard.kind === "turbine") this.drawTurbine(hazard);
+      if (hazard.kind === "laser") this.drawLaserHazard(hazard);
     }
 
     for (const plat of this.stage.platforms) this.drawGirder(plat.x, plat.y, plat.w, plat.h, Boolean(this.stage.foundry));
@@ -2251,7 +2562,7 @@ export class Game {
     for (const s of this.shots) {
       if (s.heavy) ctx.drawImage(this.assets.bolt, s.x, s.y, s.w, s.h);
       else {
-        ctx.fillStyle = s.friendly ? "#ffe27a" : "#ff5a4a";
+        ctx.fillStyle = s.friendly ? "#ffe27a" : s.sniper ? "#ff2a4a" : "#ff5a4a";
         ctx.strokeStyle = "#142033";
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -2291,7 +2602,7 @@ export class Game {
     }
 
     if (this.stage.boss && this.boss?.alive) {
-      this.outlined(this.boss.kind === "furnace" ? "FURNACE CORE" : "REACTOR CORE", this.boss.x + this.boss.w / 2, this.boss.y - 18, 18, "#ffe27a");
+      this.outlined(this.boss.kind === "dreadnought" ? "DREADNOUGHT CORE" : this.boss.kind === "furnace" ? "FURNACE CORE" : "REACTOR CORE", this.boss.x + this.boss.w / 2, this.boss.y - 18, 18, "#ffe27a");
     } else {
       this.outlined("EXIT", this.stage.exitX, this.stage.platforms[this.stage.platforms.length - 1].y - 24, 20, "#ffe27a");
     }
@@ -2300,6 +2611,9 @@ export class Game {
 
     if (this.checkpointPop > 0 && this.screen === "play") {
       this.outlined("CHECKPOINT!", VIEW_W / 2, 120, 32, "#7dffb3");
+    }
+    if (this.empFlash > 0 && this.screen === "play") {
+      this.outlined("EMP SLAM!", VIEW_W / 2, 156, 30, "#7af6ff");
     }
     if (this.kickFlash > 0 && this.screen === "play") {
       this.outlined("SWING KICK!", VIEW_W / 2, 156, 28, "#ffe27a");
@@ -2357,6 +2671,16 @@ export class Game {
       this.ctx.strokeStyle = "#7af6ff";
       this.ctx.lineWidth = 4;
       this.ctx.strokeRect(p.x - 8, p.y - 6, p.w + 16, p.h + 10);
+      this.ctx.restore();
+    }
+    if (this.save.upgrades.shield) {
+      this.ctx.save();
+      this.ctx.globalAlpha = this.shield.ready ? 0.55 : 0.18;
+      this.ctx.strokeStyle = this.shield.ready ? "#7af6ff" : "#8aa0b8";
+      this.ctx.lineWidth = 4;
+      this.ctx.beginPath();
+      this.ctx.ellipse(p.x + p.w / 2, p.y + p.h / 2, 34, 46, 0, 0, Math.PI * 2);
+      this.ctx.stroke();
       this.ctx.restore();
     }
     const grappling = this.grappleMode === "swing" || this.grappleMode === "pull";
@@ -2453,8 +2777,8 @@ export class Game {
   }
 
   private drawEnemy(e: Enemy): void {
-    const img = e.kind === "scout" ? this.assets.scout : e.kind === "riot" ? (e.shielded ? this.assets.riot : this.assets.riotOpen) : e.kind === "flame" ? this.assets.flame : e.kind === "furnace" ? this.assets.furnace : this.assets.hover;
-    const dw = e.kind === "hover" ? 92 : e.kind === "riot" ? 96 : e.kind === "flame" ? 108 : e.kind === "furnace" ? 140 : 78;
+    const img = e.kind === "scout" ? this.assets.scout : e.kind === "riot" ? (e.shielded ? this.assets.riot : this.assets.riotOpen) : e.kind === "flame" ? this.assets.flame : e.kind === "furnace" ? this.assets.furnace : e.kind === "sniper" ? this.assets.sniper : this.assets.hover;
+    const dw = e.kind === "hover" ? 92 : e.kind === "riot" ? 96 : e.kind === "flame" ? 108 : e.kind === "furnace" ? 140 : e.kind === "sniper" ? 118 : 78;
     const dh = dw * (img.height / img.width);
     const flash = hitFlashStrength(e.flash);
     const cx = e.x + e.w / 2;
@@ -2472,9 +2796,19 @@ export class Game {
     const pose = walkPose(e.walk, true);
     const x = cx - dw / 2 - e.facing * e.recoil * 22;
     const y = feet - dh - pose.bob;
-    const leg = e.kind === "riot" ? "#6f7d52" : e.kind === "flame" ? "#c46a2a" : e.kind === "furnace" ? "#8a3030" : "#c4a15a";
-    const facesLeft = e.kind === "flame" || e.kind === "furnace";
+    const leg = e.kind === "riot" ? "#6f7d52" : e.kind === "flame" ? "#c46a2a" : e.kind === "furnace" ? "#8a3030" : e.kind === "sniper" ? "#3aa0b8" : "#c4a15a";
+    const facesLeft = e.kind === "flame" || e.kind === "furnace" || e.kind === "sniper";
     this.drawWalker(img, x, y, dw, dh, facesLeft ? e.facing > 0 : e.facing < 0, flash, pose, leg);
+    if (e.kind === "sniper" && e.windup > 0) {
+      this.ctx.save();
+      this.ctx.strokeStyle = "rgba(255, 42, 74, 0.9)";
+      this.ctx.lineWidth = 3;
+      this.ctx.beginPath();
+      this.ctx.moveTo(e.x + e.w / 2, e.y + 28);
+      this.ctx.lineTo(e.aimX, e.aimY);
+      this.ctx.stroke();
+      this.ctx.restore();
+    }
     if (e.kind === "flame" && e.windup > 0) {
       this.ctx.save();
       this.ctx.strokeStyle = "rgba(255, 122, 26, 0.85)";
@@ -2560,7 +2894,7 @@ export class Game {
     const boss = this.boss;
     if (!boss) return;
     const ctx = this.ctx;
-    const sprite = boss.kind === "furnace" ? this.assets.furnace : this.assets.boss;
+    const sprite = boss.kind === "dreadnought" ? this.assets.dreadnoughtBoss : boss.kind === "furnace" ? this.assets.furnace : this.assets.boss;
     const bossH = boss.w * (sprite.height / sprite.width);
     const pulse = bossPulse(this.time, boss.phase);
     const warn = Math.max(boss.telegraph, boss.slamWarn);
@@ -2568,13 +2902,13 @@ export class Game {
     const flash = hitFlashStrength(boss.flash);
     const drawY = boss.y + boss.h - bossH + stomp;
     const faceLeft = this.player ? this.player.x < boss.x : true;
-    const flip = boss.kind === "furnace" ? !faceLeft : false;
+    const flip = boss.kind === "furnace" || boss.kind === "dreadnought" ? !faceLeft : false;
     this.drawSprite(sprite, boss.x, drawY, boss.w, bossH, flip, flash > 0, flash);
     const coreX = boss.x + boss.w * 0.5;
     const coreY = drawY + bossH * 0.46;
     ctx.save();
     ctx.globalAlpha = 0.28 + pulse * 0.42;
-    ctx.fillStyle = warn > 0.15 ? "#ff5a4a" : "#ffbf2e";
+    ctx.fillStyle = warn > 0.15 ? "#ff5a4a" : boss.kind === "dreadnought" ? "#7af6ff" : "#ffbf2e";
     ctx.beginPath();
     ctx.arc(coreX, coreY, 16 + pulse * 12 + warn * 10, 0, Math.PI * 2);
     ctx.fill();
@@ -2734,6 +3068,51 @@ export class Game {
     ctx.restore();
   }
 
+  private drawTurbine(hazard: { kind: string; x: number; y: number; w: number; h: number }): void {
+    const pulse = turbinePulse(this.time, hazard.x * 0.01);
+    const ctx = this.ctx;
+    ctx.save();
+    if (pulse.warn) {
+      ctx.fillStyle = "rgba(122, 246, 255, 0.28)";
+      ctx.fillRect(hazard.x, hazard.y - 12, hazard.w, 12);
+    }
+    ctx.fillStyle = pulse.hot ? "#7af6ff" : pulse.warn ? "#3aa0b8" : "#2b4a62";
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(hazard.x, hazard.y, hazard.w, hazard.h, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = pulse.hot ? "#ffffff" : "#d7f7ff";
+    ctx.lineWidth = 4;
+    const cx = hazard.x + hazard.w / 2;
+    const cy = hazard.y + hazard.h / 2;
+    for (let i = 0; i < 4; i++) {
+      const ang = this.time * (pulse.hot ? 14 : 6) + i * (Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang) * 28, cy + Math.sin(ang) * 18);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawLaserHazard(hazard: { kind: string; x: number; y: number; w: number; h: number }): void {
+    const pulse = laserPulse(this.time, hazard.x * 0.02);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = pulse.hot ? "rgba(255, 42, 74, 0.92)" : pulse.warn ? "rgba(255, 90, 74, 0.45)" : "rgba(255, 42, 74, 0.16)";
+    ctx.fillRect(hazard.x, hazard.y, hazard.w, hazard.h);
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(hazard.x, hazard.y, hazard.w, hazard.h);
+    if (pulse.warn || pulse.hot) {
+      ctx.fillStyle = pulse.hot ? "#ffe27a" : "#ff5a4a";
+      ctx.fillRect(hazard.x, hazard.y - 8, hazard.w, 6);
+    }
+    ctx.restore();
+  }
+
   private drawSlag(hazard: { kind: string; x: number; y: number; w: number; h: number }): void {
     const pulse = slagPulse(this.time, hazard.x * 0.01);
     const rect = this.hazardRect(hazard);
@@ -2830,12 +3209,25 @@ export class Game {
     this.outlined(String(this.save.scrap), 536, 34, 24, "#ffe27a", "left");
     if (this.combo.count >= 2) this.outlined(`COMBO x${this.combo.count}`, 620, 34, 20, "#ffbf2e", "left");
     if (this.endless) this.outlined(`WAVE ${this.endlessWave}   BEST ${this.save.endlessBestWave}`, 860, 34, 18, "#d7f7ff", "left");
-    if (this.boss?.alive && this.player.x > 4300) {
+    const bossFight = Boolean(this.boss?.alive && (this.bossRush || this.player.x > 4300));
+    if (bossFight && this.boss) {
       ctx.fillStyle = "#142033";
-      ctx.fillRect(760, 16, 480, 24);
+      ctx.fillRect(700, 16, 280, 24);
       ctx.fillStyle = this.boss.plates > 0 ? "#8aa0b8" : "#ff7a1a";
-      ctx.fillRect(764, 20, 472 * (this.boss.hp / this.boss.maxHp), 16);
-      this.outlined(this.boss.kind === "furnace" ? "BLAST THE FURNACE CORE" : this.boss.plates > 0 ? "RIP THE ARMOR PLATES" : "BLAST THE CORE", 1000, 34, 14, "#ffffff");
+      ctx.fillRect(704, 20, 272 * (this.boss.hp / this.boss.maxHp), 16);
+      this.outlined(this.boss.kind === "dreadnought" ? "DREADNOUGHT CORE" : this.boss.kind === "furnace" ? "FURNACE CORE" : this.boss.plates > 0 ? "RIP PLATES" : "BLAST CORE", 840, 34, 13, "#ffffff");
+    }
+    let hudX = bossFight ? 996 : 860;
+    if (this.bossRush) {
+      this.outlined(`RUSH ${formatRushTime(this.bossRushTime)}`, hudX, 34, 16, "#ffe27a", "left");
+      hudX += 150;
+    }
+    if (this.save.hardMode) {
+      this.outlined("2× SCRAP", Math.min(hudX, 1120), 34, 14, "#ffd24a", "left");
+      hudX += 90;
+    }
+    if (this.save.upgrades.shield) {
+      this.outlined(this.shield.ready ? "SHIELD" : `SHIELD ${Math.ceil(this.shield.recharge)}`, Math.min(hudX, 1188), 34, 13, this.shield.ready ? "#7af6ff" : "#8aa0b8", "left");
     }
   }
 
@@ -2863,7 +3255,7 @@ export class Game {
     this.outlined("SCRAPPED!", VIEW_W / 2, 280, 64, "#ff7a1a");
     this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 340, 24, "#ffe27a");
     if (this.endless) this.outlined(`ENDLESS WAVE ${this.endlessWave}   BEST WAVE ${this.save.endlessBestWave}   BEST ${this.save.endlessBestScore}`, VIEW_W / 2, 378, 20, "#d7f7ff");
-    this.menuButton(VIEW_W / 2, GAMEOVER_RETRY.y + GAMEOVER_RETRY.h / 2, this.endless ? "RETRY ENDLESS" : "RETRY");
+    this.menuButton(VIEW_W / 2, GAMEOVER_RETRY.y + GAMEOVER_RETRY.h / 2, this.bossRush ? "RETRY BOSS RUSH" : this.endless ? "RETRY ENDLESS" : "RETRY");
     this.menuButton(VIEW_W / 2, GAMEOVER_TITLE.y + GAMEOVER_TITLE.h / 2, "TITLE");
     if (!this.touchUi()) {
       this.outlined(this.endless ? "ENTER / FIRE TO RETRY ENDLESS" : "ENTER / FIRE TO RETRY CHECKPOINT", VIEW_W / 2, 640, 20, "#ffffff");
@@ -2876,11 +3268,19 @@ export class Game {
     ctx.fillStyle = "rgba(8, 18, 32, 0.62)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.drawImage(this.assets.heroSwing, 500, 300, 240, 280);
-    this.outlined("YARD CLEARED!", VIEW_W / 2, 180, 60, "#ffe27a");
-    this.outlined("THE FOUNDRY CORE IS SCRAP.", VIEW_W / 2, 240, 24, "#ffffff");
-    this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 280, 24, "#ffe27a");
-    this.menuButton(VIEW_W / 2, VICTORY_TITLE.y + VICTORY_TITLE.h / 2, "TITLE");
-    const victoryHint = menuHint("victory", this.touchUi(), this.hintLabels());
+    if (this.screen === "rushclear") {
+      this.outlined("BOSS RUSH CLEAR!", VIEW_W / 2, 150, 52, "#ffe27a");
+      this.outlined(`TIME  ${formatRushTime(this.bossRushTime)}`, VIEW_W / 2, 220, 28, "#ffffff");
+      this.outlined(`BEST  ${this.save.bossRushBestTime > 0 ? formatRushTime(this.save.bossRushBestTime) : "--"}`, VIEW_W / 2, 260, 24, "#7af6ff");
+    } else {
+      this.outlined("GRAND VICTORY!", VIEW_W / 2, 140, 56, "#ffe27a");
+      this.outlined("THE SKY DREADNOUGHT IS SCRAP.", VIEW_W / 2, 196, 24, "#ffffff");
+      this.outlined(`BEST SCORE  ${this.save.bestScore}    STAGES  ${this.save.beatenStages.length}/5`, VIEW_W / 2, 236, 22, "#ffe27a");
+      this.outlined(`HARD GOLDS  ${this.save.hardBeatenStages.length}    BOSS RUSH  ${this.save.bossRushBestTime > 0 ? formatRushTime(this.save.bossRushBestTime) : "--"}`, VIEW_W / 2, 272, 20, "#d7f7ff");
+    }
+    this.menuButton(VICTORY_SELECT.x + VICTORY_SELECT.w / 2, VICTORY_SELECT.y + VICTORY_SELECT.h / 2, "STAGE SELECT", VICTORY_SELECT.w, VICTORY_SELECT.h);
+    this.menuButton(VICTORY_TITLE.x + VICTORY_TITLE.w / 2, VICTORY_TITLE.y + VICTORY_TITLE.h / 2, "TITLE", VICTORY_TITLE.w, VICTORY_TITLE.h);
+    const victoryHint = menuHint(this.screen, this.touchUi(), this.hintLabels());
     if (victoryHint) this.outlined(victoryHint, VIEW_W / 2, 680, 20, "#d7f7ff");
   }
 
@@ -2900,31 +3300,26 @@ export class Game {
     this.outlined(String(this.save.scrap), 576, 122, 26, "#ffe27a", "left");
 
     SHOP_ITEMS.forEach((item, i) => {
-      const x = 70 + (i % 7) * 165;
-      const y = 190;
+      const card = shopCardRect(i);
       const owned = item.id !== "repair" && this.save.upgrades[item.id];
       ctx.fillStyle = i === this.shopIndex ? "rgba(255, 226, 122, 0.92)" : "rgba(24, 36, 52, 0.92)";
       ctx.strokeStyle = "#142033";
       ctx.lineWidth = 5;
-      this.roundRect(x, y, 152, 250, 16);
+      this.roundRect(card.x, card.y, card.w, card.h, 16);
       ctx.fill();
       ctx.stroke();
-      const icon = item.id === "repair" || item.id === "armor" ? this.assets.shield : item.id === "plasma" || item.id === "spread" ? this.assets.claw : this.assets.bolt;
-      ctx.drawImage(icon, x + 36, y + 24, 80, 80);
+      const icon = item.id === "repair" || item.id === "armor" || item.id === "shield" ? this.assets.shield : item.id === "plasma" || item.id === "spread" || item.id === "slam" ? this.assets.claw : this.assets.bolt;
+      ctx.drawImage(icon, card.x + card.w / 2 - 28, card.y + 12, 56, 56);
       const words = item.name.split(" ");
       const selected = i === this.shopIndex;
-      if (words.length > 1) {
-        this.shopText(words[0], x + 76, y + 126, 15, selected, selected ? "#142033" : "#ffffff");
-        this.shopText(words.slice(1).join(" "), x + 76, y + 148, 15, selected, selected ? "#142033" : "#ffffff");
-      } else {
-        this.shopText(item.name, x + 76, y + 136, 15, selected, selected ? "#142033" : "#ffffff");
-      }
-      this.shopText(owned ? "OWNED" : `${UPGRADE_COSTS[item.id]} BOLTS`, x + 76, y + 180, 15, selected, selected ? "#142033" : "#ffe27a");
-      this.shopText(item.blurb, x + 76, y + 212, 13, selected, selected ? "#243044" : "#d7f7ff");
+      this.shopText(words[0], card.x + card.w / 2, card.y + 86, 14, selected, selected ? "#142033" : "#ffffff");
+      if (words.length > 1) this.shopText(words.slice(1).join(" "), card.x + card.w / 2, card.y + 104, 14, selected, selected ? "#142033" : "#ffffff");
+      this.shopText(owned ? "OWNED" : `${UPGRADE_COSTS[item.id]} BOLTS`, card.x + card.w / 2, card.y + 126, 14, selected, selected ? "#142033" : "#ffe27a");
+      this.shopText(item.blurb, card.x + card.w / 2, card.y + 144, 12, selected, selected ? "#243044" : "#d7f7ff");
     });
 
-    this.outlined(this.shopNote, VIEW_W / 2, 480, 20, "#ffffff");
-    this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= 4 ? "FINISH RUN" : "CONTINUE");
+    this.outlined(this.shopNote, VIEW_W / 2, 500, 18, "#ffffff");
+    this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE");
     const shopHint = menuHint("shop", this.touchUi(), this.hintLabels());
     if (shopHint) this.outlined(shopHint, VIEW_W / 2, 640, 18, "#ffffff");
   }
@@ -3006,6 +3401,18 @@ export class Game {
     const api = {
       startStage: (id: number) => this.startStage(id),
       startEndless: () => this.startEndless(),
+      startBossRush: () => this.startBossRush(),
+      toggleHard: () => this.toggleHard(),
+      setHard: (on: boolean) => {
+        this.save.hardMode = on;
+        writeSave(this.save);
+      },
+      ownUpgrade: (id: Exclude<UpgradeId, "repair">) => {
+        this.save.upgrades[id] = true;
+        writeSave(this.save);
+        this.airJumps = this.save.upgrades.thrusters ? 1 : 0;
+        this.shield = createShield(this.save.upgrades.shield);
+      },
       finishClear: () => this.leaveClear(),
       openAudio: (from: "title" | "pause") => this.openAudio(from),
       setVolumes: (music: number, sfx: number) => {
@@ -3059,7 +3466,18 @@ export class Game {
           endlessBestScore: this.save.endlessBestScore,
           musicVolume: this.save.musicVolume,
           sfxVolume: this.save.sfxVolume,
+          hardMode: this.save.hardMode,
+          hardBeatenStages: [...this.save.hardBeatenStages],
+          bossRushBestTime: this.save.bossRushBestTime,
+          cleared: this.save.cleared,
         },
+        bossRush: this.bossRush,
+        bossRushTime: this.bossRushTime,
+        bossRushIndex: this.bossRushIndex,
+        hardMode: this.save.hardMode,
+        airJumps: this.airJumps,
+        slamming: this.slamming,
+        shield: { ...this.shield },
         combo: { ...this.combo },
         caches: this.caches.map((cache) => ({ ...cache })),
         flames: this.flames.map((flame) => ({ ...flame })),
@@ -3086,6 +3504,8 @@ export class Game {
           phase: e.phase,
           vx: e.vx,
           shielded: e.shielded,
+          windup: e.windup,
+          stun: e.stun,
         })),
         fx: {
           shake: this.shake,
@@ -3102,6 +3522,7 @@ export class Game {
           phase: this.boss.phase,
           recoil: this.boss.recoil,
           flash: this.boss.flash,
+          kind: this.boss.kind,
         } : null,
         hp: this.player?.hp ?? 0,
         audio: this.audio.snapshot(),
@@ -3173,6 +3594,8 @@ export class Game {
         this.player.y = y;
         this.player.vx = 0;
         this.player.vy = 0;
+        this.camera.x = Math.max(0, Math.min(this.stage.width - VIEW_W, x + this.player.w / 2 - VIEW_W * 0.42));
+        this.camera.y = Math.max(0, Math.min(Math.max(0, this.stage.height - VIEW_H), y + this.player.h / 2 - VIEW_H * 0.58));
       },
     };
     (window as unknown as { __GS: typeof api }).__GS = api;

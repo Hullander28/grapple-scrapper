@@ -18,3 +18,9 @@ void game.start().catch((err: unknown) => {
   }
   console.error(err);
 });
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => undefined);
+  });
+}

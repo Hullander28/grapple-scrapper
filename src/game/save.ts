@@ -7,6 +7,9 @@ export type UpgradeId =
   | "spread"
   | "armor"
   | "overcharge"
+  | "thrusters"
+  | "slam"
+  | "shield"
   | "repair";
 
 export interface SaveData {
@@ -24,10 +27,14 @@ export interface SaveData {
   endlessBestScore: number;
   musicVolume: number;
   sfxVolume: number;
+  hardMode: boolean;
+  hardBeatenStages: number[];
+  bossRushBestTime: number;
 }
 
 const KEY = "grapple-scrapper-save-v1";
-const STAGE_IDS = [1, 2, 3, 4];
+const STAGE_IDS = [1, 2, 3, 4, 5];
+export const LAST_STAGE = 5;
 
 export const UPGRADE_COSTS: Record<UpgradeId, number> = {
   tether: 18,
@@ -36,6 +43,9 @@ export const UPGRADE_COSTS: Record<UpgradeId, number> = {
   spread: 20,
   armor: 18,
   overcharge: 24,
+  thrusters: 26,
+  slam: 28,
+  shield: 30,
   repair: 8,
 };
 
@@ -50,6 +60,9 @@ export function defaultSave(): SaveData {
       spread: false,
       armor: false,
       overcharge: false,
+      thrusters: false,
+      slam: false,
+      shield: false,
     },
     muted: false,
     touchControls: null,
@@ -62,6 +75,9 @@ export function defaultSave(): SaveData {
     endlessBestScore: 0,
     musicVolume: 0.8,
     sfxVolume: 1,
+    hardMode: false,
+    hardBeatenStages: [],
+    bossRushBestTime: 0,
   };
 }
 
@@ -74,7 +90,10 @@ export function sanitizeSave(parsed: Partial<SaveData> | null | undefined): Save
   const base = defaultSave();
   if (!parsed) return base;
   const beaten = Array.isArray(parsed.beatenStages)
-    ? [...new Set(parsed.beatenStages.filter((id) => STAGE_IDS.includes(id)))].sort()
+    ? [...new Set(parsed.beatenStages.filter((id) => STAGE_IDS.includes(id)))].sort((a, b) => a - b)
+    : [];
+  const hardBeaten = Array.isArray(parsed.hardBeatenStages)
+    ? [...new Set(parsed.hardBeatenStages.filter((id) => STAGE_IDS.includes(id)))].sort((a, b) => a - b)
     : [];
   const score = Math.max(0, Math.floor(parsed.score ?? 0));
   const ranks: Record<string, StageRank> = {};
@@ -88,7 +107,7 @@ export function sanitizeSave(parsed: Partial<SaveData> | null | undefined): Save
     ...base,
     ...parsed,
     upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
-    unlockedStage: Math.max(1, Math.min(4, parsed.unlockedStage ?? 1)),
+    unlockedStage: Math.max(1, Math.min(LAST_STAGE, parsed.unlockedStage ?? 1)),
     scrap: Math.max(0, Math.floor(parsed.scrap ?? 0)),
     score,
     bestScore: Math.max(score, Math.max(0, Math.floor(parsed.bestScore ?? 0))),
@@ -98,7 +117,10 @@ export function sanitizeSave(parsed: Partial<SaveData> | null | undefined): Save
     endlessBestScore: Math.max(0, Math.floor(parsed.endlessBestScore ?? 0)),
     musicVolume: clampVolume(parsed.musicVolume, base.musicVolume),
     sfxVolume: clampVolume(parsed.sfxVolume, base.sfxVolume),
-    cleared: Boolean(parsed.cleared) || beaten.includes(4),
+    hardMode: Boolean(parsed.hardMode),
+    hardBeatenStages: hardBeaten,
+    bossRushBestTime: Math.max(0, Number(parsed.bossRushBestTime) || 0),
+    cleared: Boolean(parsed.cleared) || beaten.includes(5),
   };
 }
 
@@ -126,8 +148,8 @@ export function addScore(save: SaveData, amount: number): void {
 export function markStageBeaten(save: SaveData, stageId: number): void {
   if (!save.beatenStages.includes(stageId)) save.beatenStages.push(stageId);
   save.beatenStages.sort();
-  save.unlockedStage = Math.max(save.unlockedStage, Math.min(4, stageId + 1));
-  if (stageId >= 4) save.cleared = true;
+  save.unlockedStage = Math.max(save.unlockedStage, Math.min(LAST_STAGE, stageId + 1));
+  if (stageId >= LAST_STAGE) save.cleared = true;
   save.bestScore = Math.max(save.bestScore, save.score);
 }
 
@@ -141,7 +163,18 @@ export function recordEndless(save: SaveData, wave: number, score: number): void
 }
 
 export function canSelectStage(save: SaveData, stageId: number): boolean {
-  return stageId >= 1 && stageId <= 4 && stageId <= save.unlockedStage;
+  return stageId >= 1 && stageId <= LAST_STAGE && stageId <= save.unlockedStage;
+}
+
+export function markHardBeaten(save: SaveData, stageId: number): void {
+  if (!STAGE_IDS.includes(stageId)) return;
+  if (!save.hardBeatenStages.includes(stageId)) save.hardBeatenStages.push(stageId);
+  save.hardBeatenStages.sort((a, b) => a - b);
+}
+
+export function recordBossRushTime(save: SaveData, time: number): void {
+  if (time <= 0) return;
+  save.bossRushBestTime = save.bossRushBestTime > 0 ? Math.min(save.bossRushBestTime, time) : time;
 }
 
 export function resetProgress(save: SaveData): SaveData {

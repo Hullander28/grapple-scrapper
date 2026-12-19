@@ -1,10 +1,15 @@
-export type EnemyKind = "scout" | "riot" | "hover" | "flame" | "furnace";
+export type EnemyKind = "scout" | "riot" | "hover" | "flame" | "furnace" | "sniper";
 
 export interface PlatformDef {
   x: number;
   y: number;
   w: number;
   h: number;
+  baseX?: number;
+  baseY?: number;
+  moveX?: number;
+  moveY?: number;
+  moveSpeed?: number;
 }
 
 export interface HookDef {
@@ -25,7 +30,7 @@ export interface PickupDef {
 }
 
 export interface HazardDef {
-  kind: "crusher" | "lava" | "slag";
+  kind: "crusher" | "lava" | "slag" | "turbine" | "laser";
   x: number;
   y: number;
   w: number;
@@ -56,6 +61,7 @@ export interface StageDef {
   exitX: number;
   boss?: boolean;
   foundry?: boolean;
+  dreadnought?: boolean;
 }
 
 export const STAGES: StageDef[] = [
@@ -345,6 +351,120 @@ export const STAGES: StageDef[] = [
       { x: 2620, y: 400 },
       { x: 5180, y: 310 },
     ],
+  },
+  {
+    id: 5,
+    name: "SKY DREADNOUGHT",
+    width: 7000,
+    height: 1100,
+    startX: 80,
+    startY: 820,
+    exitX: 6780,
+    boss: true,
+    dreadnought: true,
+    platforms: [
+      { x: 0, y: 880, w: 520, h: 54 },
+      { x: 740, y: 800, w: 300, h: 48, moveX: 70, moveSpeed: 1.1 },
+      { x: 1220, y: 740, w: 320, h: 50 },
+      { x: 1720, y: 840, w: 340, h: 50, moveY: 46, moveSpeed: 1.3 },
+      { x: 2240, y: 700, w: 300, h: 48 },
+      { x: 2720, y: 820, w: 360, h: 50, moveX: 80, moveSpeed: 0.95 },
+      { x: 3260, y: 680, w: 300, h: 48 },
+      { x: 3740, y: 800, w: 380, h: 52, moveY: 40, moveSpeed: 1.15 },
+      { x: 4300, y: 860, w: 420, h: 54 },
+      { x: 4920, y: 860, w: 2080, h: 60 },
+    ],
+    hooks: [
+      { x: 640, y: 540 },
+      { x: 1080, y: 480 },
+      { x: 1560, y: 450 },
+      { x: 2060, y: 500 },
+      { x: 2540, y: 410 },
+      { x: 3060, y: 470 },
+      { x: 3560, y: 390 },
+      { x: 4080, y: 470 },
+      { x: 5280, y: 420 },
+      { x: 5680, y: 340 },
+      { x: 6080, y: 420 },
+      { x: 6460, y: 360 },
+    ],
+    enemies: [
+      { kind: "sniper", x: 900, y: 800 },
+      { kind: "scout", x: 1360, y: 740 },
+      { kind: "sniper", x: 1860, y: 840 },
+      { kind: "hover", x: 2380, y: 540 },
+      { kind: "sniper", x: 2860, y: 820 },
+      { kind: "riot", x: 3400, y: 680 },
+      { kind: "sniper", x: 3900, y: 800 },
+      { kind: "hover", x: 4460, y: 620 },
+    ],
+    pickups: [
+      { x: 240, y: 820 },
+      { x: 1300, y: 680 },
+      { x: 3320, y: 620 },
+      { x: 4380, y: 800 },
+    ],
+    hazards: [
+      { kind: "turbine", x: 560, y: 980, w: 160, h: 70 },
+      { kind: "laser", x: 1540, y: 700, w: 160, h: 18 },
+      { kind: "turbine", x: 2080, y: 980, w: 150, h: 70 },
+      { kind: "laser", x: 3580, y: 620, w: 150, h: 18 },
+      { kind: "turbine", x: 4560, y: 980, w: 170, h: 70 },
+    ],
+    checkpoints: [
+      { x: 1280, y: 740 },
+      { x: 3300, y: 680 },
+      { x: 5000, y: 860 },
+    ],
+    barrels: [
+      { x: 1320, y: 740 },
+      { x: 2820, y: 820 },
+      { x: 4420, y: 860 },
+    ],
+    caches: [
+      { x: 1560, y: 420 },
+      { x: 2540, y: 380 },
+      { x: 5680, y: 310 },
+    ],
+  },
+];
+
+export const BOSS_RUSH_ARENAS: StageDef[] = [
+  {
+    ...STAGES[2],
+    name: "BOSS RUSH  ·  REACTOR CORE",
+    startX: 4680,
+    startY: 786,
+    enemies: [],
+    pickups: [],
+    barrels: [{ x: 5000, y: 860 }],
+    caches: [],
+    checkpoints: [],
+    hazards: STAGES[2].hazards.filter((hazard) => hazard.x > 4500),
+  },
+  {
+    ...STAGES[3],
+    name: "BOSS RUSH  ·  FURNACE CORE",
+    startX: 4680,
+    startY: 786,
+    enemies: [],
+    pickups: [],
+    barrels: [{ x: 5000, y: 860 }],
+    caches: [],
+    checkpoints: [],
+    hazards: STAGES[3].hazards.filter((hazard) => hazard.x > 4300),
+  },
+  {
+    ...STAGES[4],
+    name: "BOSS RUSH  ·  DREADNOUGHT",
+    startX: 5120,
+    startY: 786,
+    enemies: [],
+    pickups: [],
+    barrels: [{ x: 5400, y: 860 }],
+    caches: [],
+    checkpoints: [],
+    hazards: STAGES[4].hazards.filter((hazard) => hazard.x > 4500),
   },
 ];
 

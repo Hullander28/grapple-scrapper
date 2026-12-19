@@ -21,7 +21,11 @@ export const STAGE_SELECT_RESET: MenuRect = { x: 490, y: 608, w: 300, h: 56 };
 export const CLEAR_SHOP: MenuRect = { x: 490, y: 528, w: 300, h: 64 };
 export const GAMEOVER_RETRY: MenuRect = { x: 490, y: 448, w: 300, h: 64 };
 export const GAMEOVER_TITLE: MenuRect = { x: 490, y: 528, w: 300, h: 64 };
-export const VICTORY_TITLE: MenuRect = { x: 490, y: 600, w: 300, h: 64 };
+export const VICTORY_TITLE: MenuRect = { x: 660, y: 600, w: 280, h: 64 };
+export const VICTORY_SELECT: MenuRect = { x: 340, y: 600, w: 280, h: 64 };
+export const TITLE_HARD: MenuRect = { x: 980, y: 268, w: 250, h: 48 };
+export const TITLE_BOSS_RUSH: MenuRect = { x: 50, y: 268, w: 250, h: 48 };
+export const SELECT_HARD: MenuRect = { x: 990, y: 228, w: 250, h: 44 };
 export const SHOP_CONTINUE: MenuRect = { x: 490, y: 532, w: 300, h: 64 };
 export const AUDIO_BACK: MenuRect = { x: 490, y: 512, w: 300, h: 64 };
 export const AUDIO_SOUND: MenuRect = { x: 490, y: 432, w: 300, h: 64 };
@@ -42,6 +46,30 @@ export function hitRect(x: number, y: number, rect: MenuRect): boolean {
 
 export function stageSelectBackHit(x: number, y: number): boolean {
   return hitRect(x, y, STAGE_SELECT_BACK);
+}
+
+export function stageCardRect(index: number): MenuRect {
+  return { x: 28 + index * 248, y: 338, w: 232, h: 168 };
+}
+
+export function stageSelectAt(x: number, y: number, count = 5): number | null {
+  for (let i = 0; i < count; i++) {
+    if (hitRect(x, y, stageCardRect(i))) return i + 1;
+  }
+  return null;
+}
+
+export function shopCardRect(index: number): MenuRect {
+  const col = index % 5;
+  const row = Math.floor(index / 5);
+  return { x: 55 + col * 240, y: 146 + row * 168, w: 220, h: 156 };
+}
+
+export function shopItemAt(x: number, y: number, count: number): number | null {
+  for (let i = 0; i < count; i++) {
+    if (hitRect(x, y, shopCardRect(i))) return i;
+  }
+  return null;
 }
 
 export function pauseActionAt(x: number, y: number): string | null {
@@ -66,7 +94,7 @@ export function menuHint(screen: string, touchUi: boolean, labels: HintLabels, r
     if (screen === "select") return resetArmed ? "TAP AGAIN TO WIPE PROGRESS" : "TAP A STAGE";
     if (screen === "shop") return "TAP AN UPGRADE";
     if (screen === "audio") return "DRAG A SLIDER";
-    if (screen === "clear" || screen === "gameover" || screen === "victory" || screen === "pause") return null;
+    if (screen === "clear" || screen === "gameover" || screen === "victory" || screen === "pause" || screen === "rushclear") return null;
     if (screen === "play") return null;
     return null;
   }
@@ -74,7 +102,7 @@ export function menuHint(screen: string, touchUi: boolean, labels: HintLabels, r
   if (screen === "select") return resetArmed ? "FIRE OR TAP AGAIN TO WIPE PROGRESS" : "LEFT / RIGHT TO CHOOSE    ENTER TO DEPLOY    ESC BACK";
   if (screen === "pause") return keyboardPauseHint(labels);
   if (screen === "gameover") return "ESC FOR TITLE";
-  if (screen === "victory") return "PRESS ENTER FOR TITLE";
+  if (screen === "victory" || screen === "rushclear") return "PRESS ENTER FOR TITLE";
   if (screen === "shop") return "LEFT / RIGHT SELECT    FIRE TO BUY    ENTER TO CONTINUE";
   if (screen === "audio") return "LEFT / RIGHT ADJUST    FIRE MUTES    ENTER BACK";
   if (screen === "clear") return "ENTER FOR SCRAP SHOP";

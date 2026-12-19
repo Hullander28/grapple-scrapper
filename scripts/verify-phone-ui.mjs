@@ -16,6 +16,7 @@ const mime = {
   ".css": "text/css; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
+  ".webmanifest": "application/manifest+json",
 };
 
 const server = http.createServer((req, res) => {

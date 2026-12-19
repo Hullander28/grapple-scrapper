@@ -1,6 +1,6 @@
 # Grapple Scrapper
 
-An original arcade action-platformer by Hullander Games. Cross floating junkyards and the molten foundry with a magnet grapple arm, then jump or crouch to dodge mech fire.
+An original arcade action-platformer by Hullander Games. Cross floating junkyards, the molten foundry, and the Sky Dreadnought with a magnet grapple arm, then jump or crouch to dodge mech fire.
 
 ## Play
 
@@ -19,8 +19,8 @@ npm run dev
 ## Scripts
 
 - `npm run build` — typecheck and production build
-- `npm test` — grapple, jump, crouch, run animation, enemy animation, juice, layout, save progress, checkpoints, grapple tricks, Stage 4, combo ranks, endless mode, audio volumes, and control remap tests
+- `npm test` — grapple, jump, crouch, run animation, enemy animation, juice, layout, save progress, checkpoints, grapple tricks, Stage 4, Stage 5, shop superpowers, Boss Rush, Hard Mode, PWA files, combo ranks, endless mode, audio volumes, and control remap tests
 
 ## GitHub Pages
 
-The production build uses relative asset paths, so `dist/` can be served from a project subpath such as `https://hullander28.github.io/grapple-scrapper/`. Publish the contents of `dist/` and keep the trailing slash on the site URL.
+The production build uses relative asset paths, so `dist/` can be served from a project subpath such as `https://hullander28.github.io/grapple-scrapper/`. Publish the contents of `dist/` and keep the trailing slash on the site URL. The same build is an installable full-screen PWA with a relative manifest and service worker.
