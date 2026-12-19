@@ -16,6 +16,23 @@ import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
 import { endlessRepairDue, endlessWaveBonus, endlessWaveSpawns } from "./endless";
 import { FLAME_LIFE, FLAME_TELEGRAPH, flameJet, flameReady, slagPulse } from "./flame";
 import { gameplayTouchVisible } from "./layout";
+import {
+  AUDIO_BACK,
+  AUDIO_SOUND,
+  CLEAR_SHOP,
+  GAMEOVER_RETRY,
+  GAMEOVER_TITLE,
+  hitRect,
+  menuHint,
+  PAUSE_BUTTONS,
+  pauseActionAt,
+  SHOP_CONTINUE,
+  STAGE_SELECT_BACK,
+  STAGE_SELECT_RESET,
+  stageSelectBackHit,
+  VICTORY_TITLE,
+  type HintLabels,
+} from "./menus";
 import { stageTheme } from "./music";
 import { rankStage, type StageRank } from "./ranks";
 import {
@@ -296,6 +313,7 @@ export class Game {
   private last = 0;
   private running = false;
   private touchRoot: HTMLElement;
+  private menuDeck: HTMLElement;
   showTouch = false;
 
   constructor(canvas: HTMLCanvasElement, touchRoot: HTMLElement, controlsRoot: HTMLElement) {
@@ -304,6 +322,11 @@ export class Game {
     if (!ctx) throw new Error("Canvas unsupported");
     this.ctx = ctx;
     this.touchRoot = touchRoot;
+    const menuDeck = document.querySelector<HTMLElement>("#menu-deck");
+    if (!menuDeck) throw new Error("Missing menu deck");
+    this.menuDeck = menuDeck;
+    this.menuDeck.addEventListener("click", (event) => this.onMenuDeck(event));
+    this.menuDeck.addEventListener("input", (event) => this.onMenuDeckInput(event));
     this.controlsUi = new ControlsUi(controlsRoot, touchRoot);
     this.input.setControls(this.controlsUi.current());
     this.controlsUi.onListen = (listening) => {
@@ -358,6 +381,171 @@ export class Game {
     this.touchRoot.classList.toggle("editing", preview);
     this.input.editingTouch = preview;
     if (!this.controlsUi.isOpen()) this.controlsUi.applyLayout(this.controlsUi.current());
+    this.applyMenuDeck();
+  }
+
+  private touchUi(): boolean {
+    const layout = document.body.dataset.layout;
+    return layout === "portrait" || layout === "landscape" || this.showTouch;
+  }
+
+  private hintLabels(): HintLabels {
+    return {
+      left: this.input.hint("left"),
+      right: this.input.hint("right"),
+      up: this.input.hint("up"),
+      down: this.input.hint("down"),
+      jump: this.input.hint("jump"),
+      grapple: this.input.hint("grapple"),
+      fire: this.input.hint("fire"),
+      pause: this.input.hint("pause"),
+    };
+  }
+
+  private visibleHints(): string[] {
+    const hints: string[] = [];
+    const touch = this.touchUi();
+    if (this.screen === "play" && this.hintTimer > 0) {
+      const hint = menuHint("play", touch, this.hintLabels());
+      if (hint) hints.push(hint);
+    } else {
+      const hint = menuHint(this.screen, touch, this.hintLabels(), this.resetArmed);
+      if (hint) hints.push(hint);
+    }
+    if (this.screen === "gameover" && !touch) {
+      hints.push(this.endless ? "ENTER / FIRE TO RETRY ENDLESS" : "ENTER / FIRE TO RETRY CHECKPOINT");
+    }
+    return hints;
+  }
+
+  private applyMenuDeck(): void {
+    const portrait = document.body.dataset.layout === "portrait";
+    const menuScreens = ["title", "select", "pause", "audio", "shop", "clear", "gameover", "victory"];
+    const show = portrait && menuScreens.includes(this.screen);
+    this.menuDeck.hidden = !show;
+    if (!show) {
+      this.menuDeck.innerHTML = "";
+      return;
+    }
+    const deck = document.querySelector<HTMLElement>("#control-deck");
+    if (deck) {
+      this.menuDeck.style.top = deck.style.top;
+      this.menuDeck.style.height = deck.style.height;
+    }
+    const signature = `${this.screen}|${this.save.muted}|${this.showTouch}|${this.save.unlockedStage}|${this.resetArmed}|${this.shopFromStage}|${this.endless}|${Math.round(this.save.musicVolume * 100)}|${Math.round(this.save.sfxVolume * 100)}|${hasProgress(this.save)}|${this.save.scrap}|${JSON.stringify(this.save.upgrades)}|${this.shopNote}`;
+    if (this.menuDeck.dataset.signature === signature) return;
+    this.menuDeck.dataset.signature = signature;
+    this.menuDeck.innerHTML = this.menuDeckMarkup();
+  }
+
+  private menuDeckMarkup(): string {
+    if (this.screen === "title") {
+      return `
+        <button class="wide" type="button" data-menu="play">${hasProgress(this.save) ? "CONTINUE" : "PLAY"}</button>
+        <button class="wide" type="button" data-menu="select">STAGE SELECT</button>
+        <button class="wide" type="button" data-menu="endless">ENDLESS MODE</button>
+        <button type="button" data-menu="controls">CONTROLS</button>
+        <button type="button" data-menu="audio">AUDIO</button>
+        <button class="wide" type="button" data-menu="mute">${this.save.muted ? "SOUND: OFF" : "SOUND: ON"}</button>
+      `;
+    }
+    if (this.screen === "select") {
+      const stages = [1, 2, 3, 4].map((id) => {
+        const locked = !canSelectStage(this.save, id);
+        return `<button type="button" data-menu="stage-${id}" ${locked ? "disabled" : ""}>${locked ? `STAGE ${id} LOCKED` : `STAGE ${id}`}</button>`;
+      }).join("");
+      return `${stages}
+        <button class="wide" type="button" data-menu="back">BACK</button>
+        <button class="wide" type="button" data-menu="reset">${this.resetArmed ? "CONFIRM RESET" : "RESET SAVE"}</button>`;
+    }
+    if (this.screen === "pause") {
+      return `
+        <button class="wide" type="button" data-menu="resume">RESUME</button>
+        <button class="wide" type="button" data-menu="restart">RESTART STAGE</button>
+        <button type="button" data-menu="controls">CONTROLS</button>
+        <button type="button" data-menu="audio">AUDIO</button>
+        <button type="button" data-menu="mute">${this.save.muted ? "SOUND: OFF" : "SOUND: ON"}</button>
+        <button type="button" data-menu="touch">${this.showTouch ? "TOUCH: ON" : "TOUCH: OFF"}</button>
+        <button class="wide" type="button" data-menu="title">TITLE</button>
+      `;
+    }
+    if (this.screen === "audio") {
+      return `
+        <label>MUSIC VOLUME ${Math.round(this.save.musicVolume * 100)}%
+          <input data-menu="music" type="range" min="0" max="100" value="${Math.round(this.save.musicVolume * 100)}" />
+        </label>
+        <label>SFX VOLUME ${Math.round(this.save.sfxVolume * 100)}%
+          <input data-menu="sfx" type="range" min="0" max="100" value="${Math.round(this.save.sfxVolume * 100)}" />
+        </label>
+        <button class="wide" type="button" data-menu="mute">${this.save.muted ? "SOUND: OFF" : "SOUND: ON"}</button>
+        <button class="wide" type="button" data-menu="back">BACK</button>
+      `;
+    }
+    if (this.screen === "shop") {
+      const items = SHOP_ITEMS.map((item, i) => {
+        const owned = item.id !== "repair" && this.save.upgrades[item.id];
+        const cost = owned ? "OWNED" : `${UPGRADE_COSTS[item.id]} BOLTS`;
+        return `<button type="button" data-menu="buy-${i}" ${owned ? "disabled" : ""}>${item.name}<br>${cost}</button>`;
+      }).join("");
+      return `${items}
+        <p class="wide shop-note">${this.shopNote}  ·  ${this.save.scrap} BOLTS</p>
+        <button class="wide" type="button" data-menu="continue">${this.shopFromStage >= 4 ? "FINISH RUN" : "CONTINUE"}</button>`;
+    }
+    if (this.screen === "clear") return `<button class="wide" type="button" data-menu="shop">SCRAP SHOP</button>`;
+    if (this.screen === "gameover") {
+      return `
+        <button class="wide" type="button" data-menu="retry">${this.endless ? "RETRY ENDLESS" : "RETRY"}</button>
+        <button class="wide" type="button" data-menu="title">TITLE</button>
+      `;
+    }
+    if (this.screen === "victory") return `<button class="wide" type="button" data-menu="title">TITLE</button>`;
+    return "";
+  }
+
+  private onMenuDeck(event: Event): void {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-menu]");
+    if (!button || button.disabled) return;
+    void this.unlockAudio();
+    this.runMenuAction(button.dataset.menu ?? "");
+  }
+
+  private onMenuDeckInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (input.dataset.menu === "music") this.setMusicVolume(Number(input.value) / 100);
+    if (input.dataset.menu === "sfx") this.setSfxVolume(Number(input.value) / 100);
+    this.menuDeck.dataset.signature = "";
+  }
+
+  private runMenuAction(action: string): void {
+    if (action === "play") this.beginFromTitle();
+    else if (action === "select") this.screen = "select";
+    else if (action === "endless") this.startEndless();
+    else if (action === "controls") this.openControls(this.screen === "pause" ? "pause" : "title");
+    else if (action === "audio") this.openAudio(this.screen === "pause" ? "pause" : "title");
+    else if (action === "mute") this.toggleMute();
+    else if (action === "back") {
+      if (this.screen === "audio") this.closeAudio();
+      else this.goTitle();
+    } else if (action === "reset") this.confirmReset();
+    else if (action.startsWith("stage-")) {
+      const id = Number(action.slice(6));
+      if (canSelectStage(this.save, id)) this.startStage(id);
+    } else if (action === "resume") {
+      this.screen = "play";
+      this.audio.setHeld(false);
+      void this.audio.unlock();
+    } else if (action === "restart") this.endless ? this.startEndless() : this.startStage(this.stage.id);
+    else if (action === "touch") this.toggleTouch();
+    else if (action === "title") this.goTitle();
+    else if (action === "retry") this.endless ? this.startEndless() : this.respawn();
+    else if (action === "shop" || action === "continue") {
+      if (this.screen === "clear") this.leaveClear();
+      else this.leaveShop();
+    } else if (action.startsWith("buy-")) {
+      this.shopIndex = Number(action.slice(4));
+      this.buySelected();
+    }
+    this.applyTouchVisibility();
   }
 
   private async unlockAudio(): Promise<void> {
@@ -412,7 +600,11 @@ export class Game {
       else if (y > 540 && y < 594) this.openAudio("title");
       else if (y > 594 && y < 648) this.toggleMute();
     } else if (this.screen === "select") {
-      if (y > 600 && y < 656 && x > 440 && x < 840) {
+      if (stageSelectBackHit(x, y)) {
+        this.goTitle();
+        return;
+      }
+      if (hitRect(x, y, STAGE_SELECT_RESET)) {
         this.confirmReset();
         return;
       }
@@ -423,9 +615,9 @@ export class Game {
     } else if (this.screen === "audio") {
       this.handleAudioPointer(x, y);
     } else if (this.screen === "clear") {
-      this.leaveClear();
+      if (hitRect(x, y, CLEAR_SHOP)) this.leaveClear();
     } else if (this.screen === "shop") {
-      if (y > 620) this.leaveShop();
+      if (hitRect(x, y, SHOP_CONTINUE) || y > 620) this.leaveShop();
       else {
         const idx = Math.floor((x - 70) / 165);
         if (idx >= 0 && idx < SHOP_ITEMS.length) {
@@ -434,22 +626,22 @@ export class Game {
         }
       }
     } else if (this.screen === "pause") {
-      if (y > 246 && y < 294) {
+      const action = pauseActionAt(x, y);
+      if (action === "resume") {
         this.screen = "play";
         this.audio.setHeld(false);
         void this.audio.unlock();
-      }
-      else if (y > 294 && y < 342) this.endless ? this.startEndless() : this.startStage(this.stage.id);
-      else if (y > 342 && y < 390) this.openControls("pause");
-      else if (y > 390 && y < 438) this.openAudio("pause");
-      else if (y > 438 && y < 486) this.toggleMute();
-      else if (y > 486 && y < 534) this.toggleTouch();
-      else if (y > 534 && y < 582) this.goTitle();
+      } else if (action === "restart") this.endless ? this.startEndless() : this.startStage(this.stage.id);
+      else if (action === "controls") this.openControls("pause");
+      else if (action === "audio") this.openAudio("pause");
+      else if (action === "mute") this.toggleMute();
+      else if (action === "touch") this.toggleTouch();
+      else if (action === "title") this.goTitle();
     } else if (this.screen === "gameover") {
-      if (y > 400 && y < 460) this.endless ? this.startEndless() : this.respawn();
-      else this.goTitle();
+      if (hitRect(x, y, GAMEOVER_RETRY)) this.endless ? this.startEndless() : this.respawn();
+      else if (hitRect(x, y, GAMEOVER_TITLE)) this.goTitle();
     } else if (this.screen === "victory") {
-      this.goTitle();
+      if (hitRect(x, y, VICTORY_TITLE)) this.goTitle();
     }
   }
 
@@ -490,8 +682,8 @@ export class Game {
     } else if (y > 330 && y < 390) {
       this.audioIndex = 1;
       this.setSfxVolume((x - 390) / 500);
-    } else if (y > 420 && y < 480) this.toggleMute();
-    else if (y > 500 && y < 560) this.closeAudio();
+    } else if (hitRect(x, y, AUDIO_SOUND)) this.toggleMute();
+    else if (hitRect(x, y, AUDIO_BACK)) this.closeAudio();
   }
 
   private setMusicVolume(value: number): void {
@@ -1923,13 +2115,21 @@ export class Game {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
-    if (this.screen === "title" || this.screen === "select" || (this.screen === "controls" && this.controlsFrom === "title")) this.drawTitle();
+    if (this.screen === "controls") {
+      if (this.controlsFrom === "title") this.drawSky(this.time * 30, 0);
+      else {
+        this.drawWorld();
+        this.drawHud();
+      }
+      this.ctx.fillStyle = "rgba(6, 12, 20, 0.94)";
+      this.ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    } else if (this.screen === "title" || this.screen === "select") this.drawTitle();
     else if (this.screen === "shop") this.drawShop();
     else if (this.screen === "audio") this.drawAudio();
     else {
       this.drawWorld();
       this.drawHud();
-      if (this.screen === "pause" || (this.screen === "controls" && this.controlsFrom === "pause")) this.drawPause();
+      if (this.screen === "pause") this.drawPause();
       if (this.screen === "gameover") this.drawGameOver();
       if (this.screen === "victory") this.drawVictory();
       if (this.screen === "clear") this.drawClear();
@@ -1965,13 +2165,8 @@ export class Game {
       this.menuButton(VIEW_W / 2, 512, "CONTROLS");
       this.menuButton(VIEW_W / 2, 566, "AUDIO");
       this.menuButton(VIEW_W / 2, 620, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-      this.outlined(
-        `${this.input.hint("left")}/${this.input.hint("right")} MOVE   ${this.input.hint("up")} AIM   ${this.input.hint("down")} CROUCH   ${this.input.hint("jump")} JUMP   ${this.input.hint("grapple")} GRAPPLE   ${this.input.hint("fire")} FIRE`,
-        VIEW_W / 2,
-        688,
-        15,
-        "#ffffff",
-      );
+      const titleHint = menuHint("title", this.touchUi(), this.hintLabels());
+      if (titleHint) this.outlined(titleHint, VIEW_W / 2, 688, 15, "#ffffff");
     } else {
       this.outlined("STAGE SELECT", VIEW_W / 2, 268, 36, "#ffffff");
       this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 304, 18, "#ffe27a");
@@ -1990,8 +2185,10 @@ export class Game {
         this.outlined(locked ? "???" : stage.name, x + 135, 424, 16, "#ffffff");
         this.outlined(locked ? "CLEAR PREVIOUS" : rank ? `RANK ${rank}` : beaten ? "REPLAY" : "READY", x + 135, 464, 16, "#d7f7ff");
       });
-      this.menuButton(VIEW_W / 2, 628, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE");
-      this.outlined(this.resetArmed ? "FIRE OR TAP AGAIN TO WIPE PROGRESS" : "LEFT / RIGHT TO CHOOSE    ENTER TO DEPLOY    ESC BACK", VIEW_W / 2, 680, 16, "#ffffff");
+      this.menuButton(VIEW_W / 2, STAGE_SELECT_BACK.y + STAGE_SELECT_BACK.h / 2, "BACK");
+      this.menuButton(VIEW_W / 2, STAGE_SELECT_RESET.y + STAGE_SELECT_RESET.h / 2, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE");
+      const selectHint = menuHint("select", this.touchUi(), this.hintLabels(), this.resetArmed);
+      if (selectHint) this.outlined(selectHint, VIEW_W / 2, 690, 16, "#ffffff");
     }
   }
 
@@ -2119,13 +2316,8 @@ export class Game {
     }
 
     if (this.hintTimer > 0 && this.screen === "play") {
-      this.outlined(
-        `${this.input.hint("jump")} JUMP  ·  ${this.input.hint("down")} CROUCH UNDER SHOTS  ·  ${this.input.hint("grapple")} SWING  ·  ${this.input.hint("up")} REEL`,
-        VIEW_W / 2,
-        86,
-        20,
-        "#ffffff",
-      );
+      const playHint = menuHint("play", this.touchUi(), this.hintLabels());
+      if (playHint) this.outlined(playHint, VIEW_W / 2, 86, 20, "#ffffff");
     }
   }
 
@@ -2472,7 +2664,9 @@ export class Game {
     this.outlined(`MAX COMBO  x${Math.max(1, this.combo.max)}`, VIEW_W / 2, 370, 24, "#ffffff");
     this.outlined(`DAMAGE TAKEN  ${this.damageTaken}`, VIEW_W / 2, 410, 24, "#ffffff");
     this.outlined(`SCORE  ${this.save.score}`, VIEW_W / 2, 450, 24, "#ffe27a");
-    this.outlined("ENTER FOR SCRAP SHOP", VIEW_W / 2, 540, 22, "#d7f7ff");
+    this.menuButton(VIEW_W / 2, CLEAR_SHOP.y + CLEAR_SHOP.h / 2, "SCRAP SHOP");
+    const clearHint = menuHint("clear", this.touchUi(), this.hintLabels());
+    if (clearHint) this.outlined(clearHint, VIEW_W / 2, 640, 20, "#d7f7ff");
   }
 
   private drawAudio(): void {
@@ -2483,9 +2677,10 @@ export class Game {
     this.outlined("AUDIO", VIEW_W / 2, 160, 48, "#ffe27a");
     this.drawSlider("MUSIC VOLUME", 280, this.save.musicVolume, this.audioIndex === 0);
     this.drawSlider("SFX VOLUME", 360, this.save.sfxVolume, this.audioIndex === 1);
-    this.menuButton(VIEW_W / 2, 460, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-    this.menuButton(VIEW_W / 2, 540, "BACK");
-    this.outlined("LEFT / RIGHT ADJUST    FIRE MUTES    ENTER BACK", VIEW_W / 2, 620, 18, "#ffffff");
+    this.menuButton(VIEW_W / 2, AUDIO_SOUND.y + AUDIO_SOUND.h / 2, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
+    this.menuButton(VIEW_W / 2, AUDIO_BACK.y + AUDIO_BACK.h / 2, "BACK");
+    const audioHint = menuHint("audio", this.touchUi(), this.hintLabels());
+    if (audioHint) this.outlined(audioHint, VIEW_W / 2, 640, 18, "#ffffff");
   }
 
   private drawSlider(label: string, y: number, value: number, active: boolean): void {
@@ -2649,20 +2844,16 @@ export class Game {
     ctx.fillStyle = "rgba(8, 18, 32, 0.72)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     this.outlined("PAUSED", VIEW_W / 2, 180, 56, "#ffe27a");
-    this.outlined("RESUME", VIEW_W / 2, 270, 28, "#ffffff");
-    this.outlined("RESTART STAGE", VIEW_W / 2, 318, 28, "#ffffff");
-    this.outlined("CONTROLS", VIEW_W / 2, 366, 28, "#ffe27a");
-    this.outlined("AUDIO", VIEW_W / 2, 414, 28, "#ffffff");
-    this.outlined(this.save.muted ? "SOUND: OFF" : "SOUND: ON", VIEW_W / 2, 462, 28, "#ffffff");
-    this.outlined(this.showTouch ? "TOUCH CONTROLS: ON" : "TOUCH CONTROLS: OFF", VIEW_W / 2, 510, 28, "#ffffff");
-    this.outlined("TITLE", VIEW_W / 2, 558, 28, "#ffffff");
-    this.outlined(
-      `${this.input.hint("jump")} JUMP   ${this.input.hint("down")} CROUCH   ${this.input.hint("grapple")} GRAPPLE   ${this.input.hint("fire")} FIRE   ${this.input.hint("pause")} PAUSE`,
-      VIEW_W / 2,
-      620,
-      18,
-      "#d7f7ff",
-    );
+    for (const button of PAUSE_BUTTONS) {
+      const label = button.id === "mute"
+        ? (this.save.muted ? "SOUND: OFF" : "SOUND: ON")
+        : button.id === "touch"
+          ? (this.showTouch ? "TOUCH CONTROLS: ON" : "TOUCH CONTROLS: OFF")
+          : button.label;
+      this.menuButton(button.rect.x + button.rect.w / 2, button.rect.y + button.rect.h / 2, label, button.rect.w, button.rect.h);
+    }
+    const pauseHint = menuHint("pause", this.touchUi(), this.hintLabels());
+    if (pauseHint) this.outlined(pauseHint, VIEW_W / 2, 640, 18, "#d7f7ff");
   }
 
   private drawGameOver(): void {
@@ -2672,8 +2863,12 @@ export class Game {
     this.outlined("SCRAPPED!", VIEW_W / 2, 280, 64, "#ff7a1a");
     this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 340, 24, "#ffe27a");
     if (this.endless) this.outlined(`ENDLESS WAVE ${this.endlessWave}   BEST WAVE ${this.save.endlessBestWave}   BEST ${this.save.endlessBestScore}`, VIEW_W / 2, 378, 20, "#d7f7ff");
-    this.outlined(this.endless ? "ENTER / FIRE TO RETRY ENDLESS" : "ENTER / FIRE TO RETRY CHECKPOINT", VIEW_W / 2, 430, 24, "#ffffff");
-    this.outlined("ESC FOR TITLE", VIEW_W / 2, 480, 22, "#d7f7ff");
+    this.menuButton(VIEW_W / 2, GAMEOVER_RETRY.y + GAMEOVER_RETRY.h / 2, this.endless ? "RETRY ENDLESS" : "RETRY");
+    this.menuButton(VIEW_W / 2, GAMEOVER_TITLE.y + GAMEOVER_TITLE.h / 2, "TITLE");
+    if (!this.touchUi()) {
+      this.outlined(this.endless ? "ENTER / FIRE TO RETRY ENDLESS" : "ENTER / FIRE TO RETRY CHECKPOINT", VIEW_W / 2, 640, 20, "#ffffff");
+      this.outlined("ESC FOR TITLE", VIEW_W / 2, 680, 18, "#d7f7ff");
+    }
   }
 
   private drawVictory(): void {
@@ -2684,7 +2879,9 @@ export class Game {
     this.outlined("YARD CLEARED!", VIEW_W / 2, 180, 60, "#ffe27a");
     this.outlined("THE FOUNDRY CORE IS SCRAP.", VIEW_W / 2, 240, 24, "#ffffff");
     this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 280, 24, "#ffe27a");
-    this.outlined("PRESS ENTER FOR TITLE", VIEW_W / 2, 640, 22, "#d7f7ff");
+    this.menuButton(VIEW_W / 2, VICTORY_TITLE.y + VICTORY_TITLE.h / 2, "TITLE");
+    const victoryHint = menuHint("victory", this.touchUi(), this.hintLabels());
+    if (victoryHint) this.outlined(victoryHint, VIEW_W / 2, 680, 20, "#d7f7ff");
   }
 
   private drawShop(): void {
@@ -2727,19 +2924,20 @@ export class Game {
     });
 
     this.outlined(this.shopNote, VIEW_W / 2, 480, 20, "#ffffff");
-    this.menuButton(VIEW_W / 2, 560, this.shopFromStage >= 4 ? "FINISH RUN" : "CONTINUE");
-    this.outlined("LEFT / RIGHT SELECT    FIRE TO BUY    ENTER TO CONTINUE", VIEW_W / 2, 640, 18, "#ffffff");
+    this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= 4 ? "FINISH RUN" : "CONTINUE");
+    const shopHint = menuHint("shop", this.touchUi(), this.hintLabels());
+    if (shopHint) this.outlined(shopHint, VIEW_W / 2, 640, 18, "#ffffff");
   }
 
-  private menuButton(x: number, y: number, label: string): void {
+  private menuButton(x: number, y: number, label: string, w = 300, h = 56): void {
     const ctx = this.ctx;
     ctx.fillStyle = "#1f8f46";
     ctx.strokeStyle = "#142033";
     ctx.lineWidth = 5;
-    this.roundRect(x - 150, y - 28, 300, 56, 14);
+    this.roundRect(x - w / 2, y - h / 2, w, h, 14);
     ctx.fill();
     ctx.stroke();
-    this.outlined(label, x, y + 8, 26, "#ffffff");
+    this.outlined(label, x, y + Math.min(10, h * 0.18), Math.min(26, h * 0.48), "#ffffff");
   }
 
   private drawLightning(x1: number, y1: number, x2: number, y2: number): void {
@@ -2909,6 +3107,9 @@ export class Game {
         audio: this.audio.snapshot(),
         layout: document.body.dataset.layout ?? "",
         touchVisible: !this.touchRoot.hidden,
+        touchUi: this.touchUi(),
+        hints: this.visibleHints(),
+        menuDeckHidden: this.menuDeck.hidden,
       }),
       setScreen: (screen: Screen) => { this.screen = screen; },
       giveScrap: (n: number) => { this.award(n); },

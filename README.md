@@ -13,7 +13,7 @@ npm run dev
 
 - Keyboard: Arrows / WASD move and aim, Down / S / V crouch, Space / C jump, Z / J grapple, X / K fire, Down + Grapple or release to detach, P / Esc pause, M mute. Up and W aim the grapple and do not jump. Crouch lowers the hurtbox so mid-height shots pass overhead.
 - Gamepad: stick or D-pad aim, D-pad Down or LT crouch, A jump, LB / RB / B / Y grapple, X / RT fire, Start pause
-- Touch: on-screen stick, JUMP, CROUCH, GRAPPLE, and FIRE
+- Touch: on-screen stick, JUMP, CROUCH, GRAPPLE, and FIRE. Phone menus use tappable BACK, RETRY, and TITLE buttons.
 - CONTROLS on the title screen and pause menu remaps keys and controller buttons, and lets you drag, resize, and fade the touch layout. Settings save in the browser.
 
 ## Scripts

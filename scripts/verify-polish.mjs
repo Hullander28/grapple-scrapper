@@ -227,9 +227,15 @@ if (Math.abs(portraitFrame.canvas.height / portraitFrame.canvas.width - 9 / 16) 
 }
 const portraitControls = await controlRects(portrait);
 assertNoOverlap(portraitControls, "portrait", 412, 915);
-const controlTop = Math.min(...portraitControls.map((rect) => rect.top));
+const thumbControls = portraitControls.filter((rect) => rect.id !== "#btn-pause");
+const controlTop = Math.min(...thumbControls.map((rect) => rect.top));
+const controlBottom = Math.max(...portraitControls.map((rect) => rect.bottom));
 const gap = controlTop - portraitFrame.canvas.bottom;
-if (gap < -2 || gap > 28) throw new Error(`portrait gap is ${gap}: ${JSON.stringify({ portraitFrame, controlTop })}`);
+const deckHeight = portraitFrame.deckHeight;
+if (controlTop < portraitFrame.deckTop + deckHeight * 0.35) {
+  throw new Error(`portrait controls are not in the thumb zone: ${JSON.stringify({ portraitFrame, controlTop })}`);
+}
+if (controlBottom > 915 - 8) throw new Error(`portrait controls spill off the bottom: ${controlBottom}`);
 if (Math.abs(portraitFrame.deckTop - portraitFrame.canvas.bottom) > 2) {
   throw new Error(`portrait deck is not flush under the canvas: ${JSON.stringify(portraitFrame)}`);
 }

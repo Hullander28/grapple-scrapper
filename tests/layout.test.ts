@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTROLS } from "../src/game/controls";
 import {
+  controlBox,
   controlsOverlap,
+  controlsPanelRect,
   fitsViewport,
   gameplayTouchVisible,
   placeTouchControls,
-  portraitGap,
+  rectsOverlap,
   viewLayout,
 } from "../src/game/layout";
+import { hintHasKeyboardKeys, menuHint, stageSelectBackHit } from "../src/game/menus";
 
 describe("responsive layout", () => {
   it("puts the portrait game on top and the control deck directly beneath it", () => {
@@ -17,10 +20,13 @@ describe("responsive layout", () => {
     expect(layout.game.w).toBe(412);
     expect(layout.game.h).toBeCloseTo(412 * 9 / 16, 5);
     const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
-    const top = Math.min(...placed.map((control) => control.y - control.size / 2));
-    expect(portraitGap(layout, top)).toBeGreaterThanOrEqual(0);
-    expect(portraitGap(layout, top)).toBeLessThan(28);
-    expect(top).toBeGreaterThan(layout.game.h);
+    const thumbs = placed.filter((control) => control.id !== "pause");
+    const top = Math.min(...thumbs.map((control) => control.y - control.size / 2));
+    const bottom = Math.max(...placed.map((control) => control.y + control.size / 2));
+    const deckHeight = layout.height - layout.deckTop;
+    expect(top).toBeGreaterThan(layout.deckTop + deckHeight * 0.35);
+    expect(bottom).toBeLessThanOrEqual(layout.height - 12);
+    expect(placed.every((control) => control.y - control.size / 2 >= layout.deckTop)).toBe(true);
     expect(controlsOverlap(placed)).toBe(false);
   });
 
@@ -88,5 +94,47 @@ describe("responsive layout", () => {
       },
     };
     expect(controlsOverlap(placeTouchControls(custom, layout))).toBe(false);
+  });
+
+  it("hits the Stage Select BACK button", () => {
+    expect(stageSelectBackHit(640, 564)).toBe(true);
+    expect(stageSelectBackHit(640, 420)).toBe(false);
+    expect(stageSelectBackHit(200, 564)).toBe(false);
+  });
+
+  it("switches keyboard hints off on touch menus and gameplay", () => {
+    const labels = {
+      left: "LEFT",
+      right: "RIGHT",
+      up: "UP/W",
+      down: "DOWN/S/V",
+      jump: "SPACE/C",
+      grapple: "Z/J",
+      fire: "X/K",
+      pause: "P/ESC",
+    };
+    expect(hintHasKeyboardKeys(menuHint("play", false, labels))).toBe(true);
+    expect(menuHint("play", true, labels)).toBeNull();
+    expect(hintHasKeyboardKeys(menuHint("select", false, labels))).toBe(true);
+    expect(hintHasKeyboardKeys(menuHint("select", true, labels))).toBe(false);
+    expect(hintHasKeyboardKeys(menuHint("pause", true, labels))).toBe(false);
+    expect(hintHasKeyboardKeys(menuHint("gameover", true, labels))).toBe(false);
+    expect(menuHint("gameover", false, labels)).toContain("ESC");
+  });
+
+  it("keeps landscape Controls panel clear of the side touch buttons", () => {
+    const layout = viewLayout(915, 412);
+    const panel = controlsPanelRect(layout);
+    const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
+    for (const control of placed) {
+      expect(rectsOverlap(controlBox(control), panel)).toBe(false);
+    }
+    const large = placeTouchControls({
+      ...DEFAULT_CONTROLS,
+      touch: { ...DEFAULT_CONTROLS.touch, size: 1.4 },
+    }, layout);
+    for (const control of large) {
+      expect(rectsOverlap(controlBox(control), panel)).toBe(false);
+    }
   });
 });

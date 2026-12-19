@@ -72,6 +72,40 @@ export function portraitGap(layout: ViewLayout, controlTop: number): number {
   return controlTop - (layout.game.y + layout.game.h);
 }
 
+export function controlsPanelRect(layout: ViewLayout): RectBox {
+  if (layout.mode === "landscape") {
+    const w = Math.min(520, Math.max(280, layout.game.w - 24));
+    const h = Math.min(372, layout.height - 24);
+    return {
+      x: layout.game.x + (layout.game.w - w) / 2,
+      y: (layout.height - h) / 2,
+      w,
+      h,
+    };
+  }
+  if (layout.mode === "portrait") {
+    const w = Math.min(layout.width - 16, layout.game.w - 8);
+    const h = Math.max(120, layout.game.h - 8);
+    return { x: (layout.width - w) / 2, y: 4, w, h };
+  }
+  const w = Math.min(560, layout.width - 24);
+  const h = Math.min(640, layout.height - 24);
+  return { x: (layout.width - w) / 2, y: (layout.height - h) / 2, w, h };
+}
+
+export function rectsOverlap(a: RectBox, b: RectBox): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+export function controlBox(control: PlacedControl): RectBox {
+  return {
+    x: control.x - control.size / 2,
+    y: control.y - control.size / 2,
+    w: control.size,
+    h: control.size,
+  };
+}
+
 export function coversViewport(layout: ViewLayout): boolean {
   const game = layout.game;
   return game.x <= 0.5 && game.y <= 0.5 && game.x + game.w >= layout.width - 0.5 && game.y + game.h >= layout.height - 0.5;
@@ -108,37 +142,23 @@ export function defaultPoints(mode: LayoutMode, layout: ViewLayout, scale = 1): 
   if (mode !== "portrait") return { ...DEFAULT_CONTROLS.touch.positions };
   const sizes = touchSizes(mode, scale);
   const points = {} as Record<TouchId, TouchPoint>;
-  const top = layout.deckTop + 10;
-  const stickY = top + sizes.stick / 2;
-  points.stick = { x: (12 + sizes.stick / 2) / layout.width, y: stickY / layout.height };
-  points.pause = { x: (layout.width - 12 - sizes.pause / 2) / layout.width, y: (top + sizes.pause / 2) / layout.height };
-  const actions: TouchId[] = ["jump", "crouch", "grapple", "fire"];
-  const gap = 8;
-  const total = actions.reduce((sum, id) => sum + sizes[id], 0) + gap * (actions.length - 1);
-  const rowTop = top + sizes.stick + 12;
-  let cursor = Math.max(8, (layout.width - total) / 2);
-  const rowH = Math.max(...actions.map((id) => sizes[id]));
-  for (const id of actions) {
-    points[id] = {
-      x: (cursor + sizes[id] / 2) / layout.width,
-      y: (rowTop + rowH / 2) / layout.height,
-    };
-    cursor += sizes[id] + gap;
-  }
-  if (total > layout.width - 12) {
-    const left = ["jump", "crouch"] as TouchId[];
-    const right = ["grapple", "fire"] as TouchId[];
-    const place = (row: TouchId[], y: number) => {
-      const width = row.reduce((sum, id) => sum + sizes[id], 0) + gap * (row.length - 1);
-      let x = Math.max(6, (layout.width - width) / 2);
-      for (const id of row) {
-        points[id] = { x: (x + sizes[id] / 2) / layout.width, y: y / layout.height };
-        x += sizes[id] + gap;
-      }
-    };
-    place(left, rowTop + rowH / 2);
-    place(right, rowTop + rowH + 10 + rowH / 2);
-  }
+  const gap = 10;
+  const rowH = Math.max(sizes.jump, sizes.crouch, sizes.grapple, sizes.fire);
+  const bottomPad = 28;
+  const row2Y = layout.height - bottomPad - rowH / 2;
+  const row1Y = row2Y - rowH - gap;
+  const stickY = (row1Y + row2Y) / 2;
+  points.stick = { x: (16 + sizes.stick / 2) / layout.width, y: stickY / layout.height };
+  points.pause = {
+    x: (layout.width - 14 - sizes.pause / 2) / layout.width,
+    y: (layout.deckTop + 14 + sizes.pause / 2) / layout.height,
+  };
+  const rightWidth = Math.max(sizes.jump, sizes.grapple) + gap + Math.max(sizes.crouch, sizes.fire);
+  const rightLeft = layout.width - 16 - rightWidth;
+  points.jump = { x: (rightLeft + sizes.jump / 2) / layout.width, y: row1Y / layout.height };
+  points.crouch = { x: (layout.width - 16 - sizes.crouch / 2) / layout.width, y: row1Y / layout.height };
+  points.grapple = { x: (rightLeft + sizes.grapple / 2) / layout.width, y: row2Y / layout.height };
+  points.fire = { x: (layout.width - 16 - sizes.fire / 2) / layout.width, y: row2Y / layout.height };
   return points;
 }
 
@@ -256,5 +276,8 @@ export function applyViewFrame(canvas: HTMLCanvasElement, deck: HTMLElement | nu
     deck.style.height = `${Math.max(0, height - layout.deckTop)}px`;
   }
   document.body.dataset.layout = layout.mode;
+  const inset = layout.mode === "landscape" ? layout.game.x + 8 : 12;
+  document.documentElement.style.setProperty("--controls-inset", `${inset}px`);
+  document.documentElement.style.setProperty("--controls-panel-width", `${controlsPanelRect(layout).w}px`);
   return layout;
 }
