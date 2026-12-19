@@ -200,7 +200,7 @@ await desktop.evaluate(() => {
 });
 await desktop.waitForTimeout(40);
 state = await desktop.evaluate(() => window.__GS.getState());
-if (Math.abs(state.player.x - 2860) > 8 || state.hp !== 4 || state.player.invuln < 1) {
+if (Math.abs(state.player.x - 2860) > 8 || state.hp !== 6 || state.player.invuln < 1) {
   throw new Error(`checkpoint respawn failed: ${JSON.stringify({ player: state.player, hp: state.hp })}`);
 }
 
@@ -276,11 +276,11 @@ state = await desktop.evaluate(() => window.__GS.getState());
 const enemiesBeforeKick = state.enemies;
 await desktop.evaluate(() => {
   window.__GS.forceKick();
-  window.__GS.warp(960, 546);
+  window.__GS.warp(1080, 546);
 });
 await desktop.waitForTimeout(180);
 state = await desktop.evaluate(() => window.__GS.getState());
-if (state.hp !== 4) {
+if (state.hp !== 6) {
   throw new Error(`swing kick still took contact damage: hp ${state.hp}`);
 }
 if (state.enemies >= enemiesBeforeKick) {
@@ -377,7 +377,7 @@ await landscape.evaluate(() => {
   window.__GS.respawn();
 });
 state = await landscape.evaluate(() => window.__GS.getState());
-if (Math.abs(state.player.x - 2860) > 8 || state.hp !== 4) {
+if (Math.abs(state.player.x - 2860) > 8 || state.hp !== 6) {
   throw new Error(`landscape checkpoint respawn failed: ${JSON.stringify(state.player)}`);
 }
 

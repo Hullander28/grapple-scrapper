@@ -1,4 +1,4 @@
-import { leaveAudioAction, shouldResumeAudio, type AudioLeaveReason } from "./audioGate";
+import { audioContextUsable, leaveAudioAction, shouldResumeAudio, type AudioLeaveReason } from "./audioGate";
 import { musicStep, musicTempo, type MusicTheme } from "./music";
 
 type Voice = OscillatorNode | AudioBufferSourceNode;
@@ -38,8 +38,10 @@ export class AudioBus {
 
   async unlock(): Promise<void> {
     if (this.closed || !this.ctx || this.ctx.state === "closed") this.createContext();
-    if (!this.ctx) return;
-    if (this.ctx.state === "suspended" && this.canPlay()) await this.ctx.resume();
+    if (!this.ctx || !audioContextUsable(this.ctx.state, this.closed)) return;
+    if (this.ctx.state === "suspended" && this.canPlay()) {
+      try { await this.ctx.resume(); } catch { /* context closed while resuming */ }
+    }
     this.resumeIfAllowed();
   }
 
@@ -115,26 +117,31 @@ export class AudioBus {
       hidden: document.hidden,
       muted: this.muted,
       held: this.held,
-      closed: this.closed || !this.ctx || this.ctx.state === "closed",
+      closed: this.closed || !audioContextUsable(this.ctx?.state, this.closed),
     });
   }
 
   private resumeIfAllowed(): void {
-    if (!this.canPlay() || !this.ctx || !this.master) {
+    if (!this.canPlay() || !this.ctx || !this.master || !audioContextUsable(this.ctx.state, this.closed)) {
       this.silence();
       return;
     }
-    this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.master.gain.setValueAtTime(0.7, this.ctx.currentTime);
-    this.master.gain.value = 0.7;
-    if (this.ctx.state === "suspended") void this.ctx.resume();
-    this.startMusic();
+    try {
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.master.gain.setValueAtTime(0.7, this.ctx.currentTime);
+      this.master.gain.value = 0.7;
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => undefined);
+      this.startMusic();
+    } catch {
+      this.silence();
+    }
   }
 
   private silence(immediate = false): void {
     this.stopMusic();
     this.stopVoices();
-    if (this.ctx && this.master) {
+    if (!this.ctx || !this.master || !audioContextUsable(this.ctx.state, this.closed)) return;
+    try {
       const now = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(now);
       if (immediate || this.ctx.state !== "running") {
@@ -144,12 +151,16 @@ export class AudioBus {
         this.master.gain.setValueAtTime(this.master.gain.value, now);
         this.master.gain.linearRampToValueAtTime(0, now + 0.02);
       }
+    } catch {
+      /* closed or never-started contexts cannot be scheduled */
     }
   }
 
   private suspend(): void {
     this.silence(true);
-    if (this.ctx && this.ctx.state === "running") void this.ctx.suspend();
+    if (this.ctx && this.ctx.state === "running" && audioContextUsable(this.ctx.state, this.closed)) {
+      void this.ctx.suspend().catch(() => undefined);
+    }
   }
 
   private close(): void {
@@ -161,7 +172,7 @@ export class AudioBus {
     this.sfxGain = null;
     this.closed = true;
     this.voices.clear();
-    if (ctx && ctx.state !== "closed") void ctx.close();
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
   }
 
   private startMusic(): void {
@@ -176,7 +187,7 @@ export class AudioBus {
   }
 
   private tickMusic(): void {
-    if (!this.ctx || !this.musicGain || !this.canPlay()) return;
+    if (!this.ctx || !this.musicGain || !this.canPlay() || !audioContextUsable(this.ctx.state, this.closed)) return;
     const t = this.ctx.currentTime;
     const step = musicStep(this.theme, this.step);
     this.tone(step.bass, 0.13, "square", 0.18, this.musicGain, t);
@@ -187,7 +198,7 @@ export class AudioBus {
   }
 
   private blip(freq: number, dur: number, type: OscillatorType): void {
-    if (!this.ctx || !this.sfxGain || !this.canPlay()) return;
+    if (!this.ctx || !this.sfxGain || !this.canPlay() || !audioContextUsable(this.ctx.state, this.closed)) return;
     this.tone(freq, dur, type, 0.28, this.sfxGain, this.ctx.currentTime);
   }
 
@@ -199,42 +210,50 @@ export class AudioBus {
     dest: GainNode,
     when: number,
   ): void {
-    if (!this.ctx) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, when);
-    g.gain.setValueAtTime(gain, when);
-    g.gain.exponentialRampToValueAtTime(0.001, when + dur);
-    osc.connect(g);
-    g.connect(dest);
-    this.track(osc);
-    osc.start(when);
-    osc.stop(when + dur + 0.02);
+    if (!this.ctx || !audioContextUsable(this.ctx.state, this.closed)) return;
+    try {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, when);
+      g.gain.setValueAtTime(gain, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + dur);
+      osc.connect(g);
+      g.connect(dest);
+      this.track(osc);
+      osc.start(when);
+      osc.stop(when + dur + 0.02);
+    } catch {
+      /* closed contexts cannot create voices */
+    }
   }
 
   private noise(dur: number, gain: number, when?: number, hp = 400, dest?: GainNode): void {
-    if (!this.ctx || !this.canPlay()) return;
+    if (!this.ctx || !this.canPlay() || !audioContextUsable(this.ctx.state, this.closed)) return;
     const target = dest ?? this.sfxGain;
     if (!target) return;
-    const t = when ?? this.ctx.currentTime;
-    const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.value = hp;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(target);
-    this.track(src);
-    src.start(t);
-    src.stop(t + dur + 0.02);
+    try {
+      const t = when ?? this.ctx.currentTime;
+      const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = hp;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(target);
+      this.track(src);
+      src.start(t);
+      src.stop(t + dur + 0.02);
+    } catch {
+      /* closed contexts cannot create voices */
+    }
   }
 
   private track(voice: Voice): void {

@@ -16,3 +16,7 @@ export function leaveAudioAction(reason: AudioLeaveReason): "silence" | "suspend
   if (reason === "hidden" || reason === "blur" || reason === "freeze") return "suspend";
   return "silence";
 }
+
+export function audioContextUsable(state: string | null | undefined, closed: boolean): boolean {
+  return !closed && (state === "running" || state === "suspended" || state === "interrupted");
+}

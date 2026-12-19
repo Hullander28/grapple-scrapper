@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leaveAudioAction, shouldResumeAudio } from "../src/game/audioGate";
+import { audioContextUsable, leaveAudioAction, shouldResumeAudio } from "../src/game/audioGate";
 
 describe("audio lifecycle", () => {
   it("resumes only when the page is visible, unmuted, and not held", () => {
@@ -24,5 +24,12 @@ describe("audio lifecycle", () => {
   it("silences gameplay audio on pause and title", () => {
     expect(leaveAudioAction("pause")).toBe("silence");
     expect(leaveAudioAction("title")).toBe("silence");
+  });
+
+  it("skips shutdown work when audio never started or is already closed", () => {
+    expect(audioContextUsable(undefined, false)).toBe(false);
+    expect(audioContextUsable("none", false)).toBe(false);
+    expect(audioContextUsable("closed", true)).toBe(false);
+    expect(audioContextUsable("running", false)).toBe(true);
   });
 });

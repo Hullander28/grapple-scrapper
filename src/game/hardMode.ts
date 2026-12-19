@@ -1,9 +1,11 @@
-export function hardSpeed(base: number, hard: boolean): number {
-  return hard ? base * 1.35 : base;
+export function hardSpeed(base: number, hard: boolean, stageId = 3): number {
+  if (!hard) return base;
+  return base * (stageId === 1 ? 1.12 : 1.35);
 }
 
-export function hardCooldown(base: number, hard: boolean): number {
-  return hard ? base * 0.72 : base;
+export function hardCooldown(base: number, hard: boolean, stageId = 3): number {
+  if (!hard) return base;
+  return base * (stageId === 1 ? 0.9 : 0.72);
 }
 
 export function scrapMultiplier(hard: boolean): number {

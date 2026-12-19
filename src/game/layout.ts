@@ -121,6 +121,10 @@ export function gameplayTouchVisible(screen: string, showTouch: boolean, preview
   return showTouch && screen === "play";
 }
 
+export function portraitShopCanvasCards(layout: string): boolean {
+  return layout !== "portrait";
+}
+
 export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, number> {
   const bases: Record<TouchId, number> = mode === "desktop"
     ? { stick: 148, jump: 92, crouch: 84, grapple: 118, fire: 96, pause: 52 }

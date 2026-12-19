@@ -61,7 +61,7 @@ for (let i = 0; i < 50; i++) {
 await desktop.keyboard.up("ArrowRight");
 await desktop.waitForTimeout(200);
 state = await desktop.evaluate(() => window.__GS.getState());
-if (!released || state.player.x < 820 || !state.player.onGround) {
+if (!released || state.player.x < 720 || !state.player.onGround) {
   throw new Error(`gap cross failed: released=${released} x=${state.player?.x} ground=${state.player?.onGround}`);
 }
 
@@ -69,7 +69,7 @@ if (!released || state.player.x < 820 || !state.player.onGround) {
 await desktop.keyboard.press("KeyX");
 await desktop.waitForTimeout(250);
 state = await desktop.evaluate(() => window.__GS.getState());
-if (state.screen !== "play" || !state.player?.onGround || state.player.x < 820) {
+if (state.screen !== "play" || !state.player?.onGround || state.player.x < 720) {
   throw new Error(`combat pose failed: screen=${state.screen} x=${state.player?.x} ground=${state.player?.onGround} hp=${state.hp}`);
 }
 await desktop.screenshot({ path: `${out}/05-combat.png` });
@@ -77,7 +77,7 @@ await desktop.screenshot({ path: `${out}/05-combat.png` });
 // Magnet rip on the riot mech
 await desktop.evaluate(() => window.__GS.startStage(1));
 await desktop.waitForTimeout(200);
-await desktop.evaluate(() => window.__GS.warp(2140, 546));
+await desktop.evaluate(() => window.__GS.warp(3480, 486));
 await desktop.waitForTimeout(120);
 await desktop.keyboard.down("ArrowRight");
 await desktop.keyboard.down("KeyZ");

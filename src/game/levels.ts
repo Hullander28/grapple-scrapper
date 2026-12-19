@@ -27,6 +27,7 @@ export interface PickupDef {
   x: number;
   y: number;
   secret?: boolean;
+  repair?: boolean;
 }
 
 export interface HazardDef {
@@ -75,7 +76,7 @@ export const STAGES: StageDef[] = [
     exitX: 5380,
     platforms: [
       { x: 0, y: 620, w: 560, h: 54 },
-      { x: 820, y: 620, w: 460, h: 54 },
+      { x: 700, y: 620, w: 580, h: 54 },
       { x: 1460, y: 560, w: 400, h: 54 },
       { x: 2040, y: 620, w: 520, h: 54 },
       { x: 2480, y: 430, w: 260, h: 48 },
@@ -97,20 +98,20 @@ export const STAGES: StageDef[] = [
       { x: 4900, y: 270 },
     ],
     enemies: [
-      { kind: "scout", x: 980, y: 620 },
-      { kind: "scout", x: 1620, y: 560 },
-      { kind: "riot", x: 2260, y: 620 },
-      { kind: "hover", x: 2920, y: 430 },
-      { kind: "scout", x: 3560, y: 560 },
-      { kind: "riot", x: 4180, y: 620 },
+      { kind: "scout", x: 1120, y: 620 },
+      { kind: "scout", x: 2140, y: 620 },
+      { kind: "riot", x: 3560, y: 560 },
       { kind: "hover", x: 4780, y: 400 },
     ],
     pickups: [
       { x: 300, y: 560 },
+      { x: 980, y: 560, repair: true },
       { x: 1100, y: 560 },
+      { x: 2300, y: 560, repair: true },
       { x: 2560, y: 370, secret: true },
       { x: 2620, y: 370, secret: true },
       { x: 3600, y: 500 },
+      { x: 4200, y: 560, repair: true },
       { x: 4700, y: 480 },
     ],
     hazards: [
@@ -171,12 +172,9 @@ export const STAGES: StageDef[] = [
       { kind: "hover", x: 760, y: 760 },
       { kind: "scout", x: 1280, y: 760 },
       { kind: "riot", x: 1760, y: 640 },
-      { kind: "hover", x: 2300, y: 620 },
-      { kind: "scout", x: 2780, y: 620 },
-      { kind: "riot", x: 3280, y: 500 },
-      { kind: "hover", x: 3720, y: 520 },
+      { kind: "hover", x: 2780, y: 620 },
+      { kind: "scout", x: 3280, y: 500 },
       { kind: "riot", x: 4240, y: 820 },
-      { kind: "hover", x: 4740, y: 540 },
     ],
     pickups: [
       { x: 240, y: 980 },
@@ -321,6 +319,7 @@ export const STAGES: StageDef[] = [
       { kind: "hover", x: 3000, y: 620 },
       { kind: "scout", x: 3520, y: 700 },
       { kind: "flame", x: 4040, y: 800 },
+      { kind: "riot", x: 3680, y: 700 },
     ],
     pickups: [
       { x: 260, y: 820 },
@@ -397,6 +396,7 @@ export const STAGES: StageDef[] = [
       { kind: "riot", x: 3400, y: 680 },
       { kind: "sniper", x: 3900, y: 800 },
       { kind: "hover", x: 4460, y: 620 },
+      { kind: "scout", x: 4480, y: 860 },
     ],
     pickups: [
       { x: 240, y: 820 },

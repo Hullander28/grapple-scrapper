@@ -28,9 +28,24 @@ import {
   laserPulse,
   turbinePulse,
 } from "./dreadnought";
+import {
+  fallRecoveryPoint,
+  grappleTip,
+  stageBossHp,
+  stageCooldown,
+  stageEnemySpeed,
+  stageShotSpeed,
+  stageHitDamage,
+  stageInvuln,
+  stagePlateAbsorb,
+  stageStartHealth,
+  stageTelegraph,
+  hazardPulse,
+} from "./difficulty";
 import { endlessRepairDue, endlessWaveBonus, endlessWaveSpawns } from "./endless";
 import { FLAME_LIFE, FLAME_TELEGRAPH, flameJet, flameReady, slagPulse } from "./flame";
-import { hardCooldown, hardSpeed, scrapMultiplier } from "./hardMode";
+import { scrapMultiplier } from "./hardMode";
+import { gameplayTouchVisible, portraitShopCanvasCards } from "./layout";
 import {
   absorbShieldHit,
   canDoubleJump,
@@ -51,7 +66,6 @@ import {
   sniperReady,
   sniperShotY,
 } from "./sniper";
-import { gameplayTouchVisible } from "./layout";
 import {
   AUDIO_BACK,
   AUDIO_SOUND,
@@ -319,7 +333,13 @@ export class Game {
   private flashCanvas = document.createElement("canvas");
   private floaters: Floater[] = [];
   private crushers: Crusher[] = [];
-  private pickups: { x: number; y: number; taken: boolean; secret?: boolean; pulling?: boolean }[] = [];
+  private pickups: { x: number; y: number; taken: boolean; secret?: boolean; repair?: boolean; pulling?: boolean }[] = [];
+  private lastSafe = { x: 90, y: 560 };
+  private grappleTipTimer = 0;
+  private grappleTipShown = false;
+  private fallPop = 0;
+  private stagePlate = false;
+  private stagePlateTimer = 0;
   private barrels: Barrel[] = [];
   private checkpointsHit = new Set<number>();
   private checkpoint = { x: 90, y: 560 };
@@ -470,6 +490,9 @@ export class Game {
   private visibleHints(): string[] {
     const hints: string[] = [];
     const touch = this.touchUi();
+    if (this.screen === "play" && this.grappleTipTimer > 0) {
+      hints.push(grappleTip(touch));
+    }
     if (this.screen === "play" && this.hintTimer > 0) {
       const hint = menuHint("play", touch, this.hintLabels());
       if (hint) hints.push(hint);
@@ -864,7 +887,7 @@ export class Game {
       h: STAND_H,
       facing: 1,
       onGround: true,
-      hp: maxHealth(this.save),
+      hp: stageStartHealth(maxHealth(this.save), stage.id),
       invuln: 0,
       fireFlash: 0,
       hurtFlash: 0,
@@ -872,6 +895,12 @@ export class Game {
       crouching: false,
     };
     this.checkpoint = { x: stage.startX, y: stage.startY };
+    this.lastSafe = { x: stage.startX, y: stage.startY };
+    this.grappleTipTimer = 0;
+    this.grappleTipShown = false;
+    this.fallPop = 0;
+    this.stagePlate = stagePlateAbsorb(stage.id);
+    this.stagePlateTimer = 0;
     this.checkpointsHit = new Set();
     this.enemies = stage.enemies.map((e) => this.spawnEnemy(e.kind, e.x, e.y));
     this.pickups = stage.pickups.map((p) => ({ ...p, taken: false }));
@@ -908,10 +937,10 @@ export class Game {
     this.hintTimer = stage.id === 1 ? 7 : 3.5;
     this.boss = stage.boss
       ? stage.dreadnought
-        ? { x: 6120, y: 640, w: 210, h: 230, hp: DREADNOUGHT_HP, maxHp: DREADNOUGHT_HP, plates: 0, flash: 0, cooldown: 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "dreadnought", lunge: 0 }
+          ? { x: 6120, y: 640, w: 210, h: 230, hp: stageBossHp(5, DREADNOUGHT_HP), maxHp: stageBossHp(5, DREADNOUGHT_HP), plates: 0, flash: 0, cooldown: this.bossRush ? 2 : 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "dreadnought", lunge: 0 }
         : stage.foundry
-          ? { x: 5680, y: 650, w: 196, h: 220, hp: 34, maxHp: 34, plates: 0, flash: 0, cooldown: 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "furnace", lunge: 0 }
-          : { x: 5480, y: 650, w: 176, h: 210, hp: 28, maxHp: 28, plates: 3, flash: 0, cooldown: 1.2, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.4, slamWarn: 0, kind: "core", lunge: 0 }
+          ? { x: 5680, y: 650, w: 196, h: 220, hp: stageBossHp(4, 34), maxHp: stageBossHp(4, 34), plates: 0, flash: 0, cooldown: this.bossRush ? 1.8 : 1.1, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.2, slamWarn: 0, kind: "furnace", lunge: 0 }
+          : { x: 5480, y: 650, w: 176, h: 210, hp: stageBossHp(3, 26), maxHp: stageBossHp(3, 26), plates: 3, flash: 0, cooldown: this.bossRush ? 2.1 : 1.2, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.4, slamWarn: 0, kind: "core", lunge: 0 }
       : null;
     this.rebuildAnchors();
     this.camera.x = 0;
@@ -932,7 +961,7 @@ export class Game {
       hp: kind === "scout" ? 2 : kind === "riot" ? 4 : kind === "flame" ? 6 : kind === "furnace" ? 12 : kind === "sniper" ? 5 : 3,
       shielded: kind === "riot",
       facing: -1,
-      cooldown: 1 + Math.random(),
+      cooldown: stageCooldown(1.2 + Math.random() * 0.6, this.stage?.id ?? 1, this.save.hardMode, this.bossRush),
       flash: 0,
       alive: true,
       homeX: x,
@@ -1078,6 +1107,18 @@ export class Game {
     const p = this.player;
     this.prevFeet = p.y + p.h;
     this.hintTimer = Math.max(0, this.hintTimer - dt);
+    this.grappleTipTimer = Math.max(0, this.grappleTipTimer - dt);
+    this.fallPop = Math.max(0, this.fallPop - dt);
+    this.stagePlateTimer = Math.max(0, this.stagePlateTimer - dt);
+    if (stagePlateAbsorb(this.stage.id) && this.stagePlateTimer <= 0) this.stagePlate = true;
+    if (this.stage.id === 1 && !this.grappleTipShown && p.x > 430) {
+      this.grappleTipShown = true;
+      this.grappleTipTimer = 4.2;
+    }
+    if (p.onGround) {
+      const ground = this.groundBelow(p.x + p.w / 2, p.y + p.h);
+      if (ground != null && Math.abs(p.y + p.h - ground) < 10) this.lastSafe = { x: p.x, y: p.y };
+    }
     this.latchGrace = Math.max(0, this.latchGrace - dt);
     this.checkpointPop = Math.max(0, this.checkpointPop - dt);
     this.kickTimer = Math.max(0, this.kickTimer - dt);
@@ -1156,7 +1197,10 @@ export class Game {
     const bossFight = Boolean(this.boss?.alive && (this.bossRush || p.x > 4300));
     this.audio.setTheme(stageTheme(this.stage.id, bossFight, this.endless));
 
-    if (p.y > this.stage.height + 40) this.killPlayer();
+    if (p.y > this.stage.height + 40) {
+      if (this.stage.id === 1 && !this.endless && !this.bossRush) this.recoverFall();
+      else this.killPlayer();
+    }
     if (p.hp <= 0) this.killPlayer();
 
     if (!this.endless && !this.bossRush) {
@@ -1871,11 +1915,11 @@ export class Game {
         continue;
       }
       if (e.kind === "hover") {
-        e.x += hardSpeed(e.vx, this.save.hardMode) * dt;
+        e.x += stageEnemySpeed(e.vx, this.stage.id, this.save.hardMode, this.endless ? this.endlessWave : 0) * dt;
         if (Math.abs(e.x - e.homeX) > 120) e.vx *= -1;
         e.y += Math.sin(e.phase * 2.2) * 18 * dt;
       } else {
-        const speed = hardSpeed(e.kind === "riot" || e.kind === "flame" || e.kind === "furnace" || e.kind === "sniper" ? 28 : 46, this.save.hardMode);
+        const speed = stageEnemySpeed(e.kind === "riot" || e.kind === "flame" || e.kind === "furnace" || e.kind === "sniper" ? 28 : 46, this.stage.id, this.save.hardMode, this.endless ? this.endlessWave : 0);
         const prevWalk = e.walk;
         const nextX = e.x + e.facing * speed * dt;
         const footX = nextX + (e.facing > 0 ? e.w + 2 : -2);
@@ -1893,14 +1937,14 @@ export class Game {
         const winding = e.windup > 0;
         e.windup = Math.max(0, e.windup - dt);
         if (winding && e.windup <= 0) {
-          e.cooldown = hardCooldown(2.1, this.save.hardMode);
+          e.cooldown = stageCooldown(2.1, this.stage.id, this.save.hardMode);
           e.recoil = 0.2;
           const jet = flameJet(e, false);
           this.flames.push({ ...jet, life: FLAME_LIFE });
           this.audio.flame();
           this.sparks(jet.x + jet.w / 2, jet.y + jet.h / 2, "#ff9a3c", 10, 180);
         } else if (!winding && flameReady(Math.abs(p.x - e.x), e.cooldown)) {
-          e.windup = hardCooldown(FLAME_TELEGRAPH, this.save.hardMode);
+          e.windup = Math.max(FLAME_TELEGRAPH, stageTelegraph(this.stage.id));
           e.cooldown = e.windup;
         }
       } else if (e.kind === "sniper") {
@@ -1909,12 +1953,12 @@ export class Game {
         e.aimX = p.x + p.w / 2;
         e.aimY = sniperShotY(p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h));
         if (winding && e.windup <= 0) {
-          e.cooldown = hardCooldown(1.7, this.save.hardMode);
+          e.cooldown = stageCooldown(1.7, this.stage.id, this.save.hardMode);
           e.recoil = 0.2;
           this.shots.push({
             x: e.x + e.w / 2,
             y: e.aimY,
-            vx: Math.sign(e.aimX - (e.x + e.w / 2) || 1) * hardSpeed(SNIPER_SHOT_SPEED, this.save.hardMode),
+            vx: Math.sign(e.aimX - (e.x + e.w / 2) || 1) * stageShotSpeed(SNIPER_SHOT_SPEED, this.stage.id, this.save.hardMode),
             vy: 0,
             w: 28,
             h: SNIPER_SHOT_H,
@@ -1925,34 +1969,67 @@ export class Game {
           });
           this.audio.flame();
         } else if (!winding && sniperReady(Math.abs(p.x - e.x), e.cooldown)) {
-          e.windup = SNIPER_TELEGRAPH;
+          e.windup = Math.max(SNIPER_TELEGRAPH, stageTelegraph(this.stage.id));
           e.cooldown = e.windup;
         }
+      } else if (e.windup > 0) {
+        e.windup = Math.max(0, e.windup - dt);
+        if (e.windup <= 0) this.fireEnemyShot(e);
       } else if (e.cooldown <= 0 && Math.abs(p.x - e.x) < 520) {
-        e.cooldown = hardCooldown(e.kind === "riot" || e.kind === "furnace" ? 1.8 : 1.35, this.save.hardMode);
-        const sx = e.x + e.w / 2;
-        const dx = p.x + p.w / 2 - sx;
-        const feet = p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h);
-        const sy = standingShotY(feet);
-        this.shots.push({
-          x: sx,
-          y: sy,
-          vx: Math.sign(dx || 1) * (e.kind === "hover" ? 280 : 240),
-          vy: 0,
-          w: 10,
-          h: 10,
-          friendly: false,
-          damage: 1,
-          life: 2.2,
-        });
-        e.recoil = 0.16;
+        const telegraph = stageTelegraph(this.stage.id);
+        if (telegraph > 0) {
+          e.windup = telegraph;
+          e.cooldown = telegraph;
+        } else this.fireEnemyShot(e);
       }
       if (overlaps(this.playerRect(), e)) {
         if (this.kickActive()) {
           if (e.flash <= 0) this.swingKick(e);
-        } else this.hurt(1);
+        } else this.hurt(stageHitDamage(this.stage.id));
       }
     }
+  }
+
+  private fireEnemyShot(e: Enemy): void {
+    const p = this.player;
+    e.cooldown = stageCooldown(e.kind === "riot" || e.kind === "furnace" ? 1.8 : 1.35, this.stage.id, this.save.hardMode);
+    const sx = e.x + e.w / 2;
+    const dx = p.x + p.w / 2 - sx;
+    const feet = p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h);
+    const sy = standingShotY(feet);
+    this.shots.push({
+      x: sx,
+      y: sy,
+      vx: Math.sign(dx || 1) * stageShotSpeed(e.kind === "hover" ? 280 : 240, this.stage.id, this.save.hardMode),
+      vy: 0,
+      w: 10,
+      h: 10,
+      friendly: false,
+      damage: stageHitDamage(this.stage.id),
+      life: 2.2,
+    });
+    e.recoil = 0.16;
+  }
+
+  private recoverFall(): void {
+    const p = this.player;
+    const spot = fallRecoveryPoint(this.lastSafe, this.checkpoint, this.checkpointsHit.size > 0);
+    const ground = this.groundBelow(spot.x + p.w / 2, spot.y + p.h) ?? this.stage.platforms[0].y;
+    p.x = spot.x;
+    p.y = ground - p.h;
+    p.vx = 0;
+    p.vy = 0;
+    p.onGround = true;
+    p.invuln = Math.max(p.invuln, 1.2);
+    this.grappleMode = "idle";
+    this.latch = null;
+    this.fallPop = 1.1;
+    this.lastSafe = { x: p.x, y: p.y };
+    this.camera.x = Math.max(0, Math.min(this.stage.width - VIEW_W, p.x + p.w / 2 - VIEW_W * 0.42));
+  }
+
+  private stageHealth(): number {
+    return stageStartHealth(maxHealth(this.save), this.stage?.id ?? 1);
   }
 
   private groundBelow(x: number, y: number): number | null {
@@ -1999,7 +2076,7 @@ export class Game {
     if (boss.slamCd <= 0) {
       boss.slamCd = boss.kind === "dreadnought"
         ? dreadnoughtSlamCooldown(boss.phase, this.save.hardMode)
-        : hardCooldown(boss.phase >= 2 ? (boss.kind === "furnace" ? 2.1 : 2.6) : (boss.kind === "furnace" ? 2.8 : 3.4), this.save.hardMode);
+        : stageCooldown(boss.phase >= 2 ? (boss.kind === "furnace" ? 2.1 : 2.6) : (boss.kind === "furnace" ? 2.8 : 3.4), this.stage.id, this.save.hardMode, this.bossRush);
       boss.recoil = 0.22;
       if (boss.kind === "furnace" || boss.kind === "dreadnought") boss.lunge = 0.35;
       this.shake = Math.max(this.shake, 11);
@@ -2012,8 +2089,8 @@ export class Game {
     if (boss.cooldown <= 0) {
       boss.cooldown = boss.kind === "dreadnought"
         ? dreadnoughtFireCooldown(boss.phase, this.save.hardMode)
-        : hardCooldown(boss.phase === 1 ? 1.5 : 1.05, this.save.hardMode);
-      if (boss.kind === "furnace" && boss.phase >= 2) boss.cooldown = hardCooldown(0.82, this.save.hardMode);
+        : stageCooldown(boss.phase === 1 ? 1.5 : 1.05, this.stage.id, this.save.hardMode, this.bossRush);
+      if (boss.kind === "furnace" && boss.phase >= 2) boss.cooldown = stageCooldown(0.82, this.stage.id, this.save.hardMode, this.bossRush);
       boss.recoil = 0.18;
       const p = this.player;
       const sx = boss.x + 30;
@@ -2023,15 +2100,15 @@ export class Game {
       const len = Math.hypot(dx, dy) || 1;
       if (boss.kind === "dreadnought") {
         const dir = p.x < boss.x ? -1 : 1;
-        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 54, vx: dir * hardSpeed(340, this.save.hardMode), vy: 0, w: 22, h: 8, friendly: false, damage: 1, life: 2.2, sniper: true });
-        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 70, vx: dir * hardSpeed(280, this.save.hardMode), vy: boss.phase >= 2 ? -80 : -40, w: 16, h: 16, friendly: false, damage: 1, life: 2.4, arc: true });
+        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 54, vx: dir * stageShotSpeed(340, this.stage.id, this.save.hardMode), vy: 0, w: 22, h: 8, friendly: false, damage: 1, life: 2.2, sniper: true });
+        this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 70, vx: dir * stageShotSpeed(280, this.stage.id, this.save.hardMode), vy: boss.phase >= 2 ? -80 : -40, w: 16, h: 16, friendly: false, damage: 1, life: 2.4, arc: true });
         if (boss.phase >= 2) {
-          this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 90, vx: dir * hardSpeed(300, this.save.hardMode), vy: 40, w: 14, h: 14, friendly: false, damage: 1, life: 2.2, arc: true });
+          this.shots.push({ x: boss.x + boss.w / 2, y: boss.y + 90, vx: dir * stageShotSpeed(300, this.stage.id, this.save.hardMode), vy: 40, w: 14, h: 14, friendly: false, damage: 1, life: 2.2, arc: true });
         }
         this.sparks(boss.x + 70, boss.y + 70, "#7af6ff", 8, 160);
       } else {
         this.shots.push({
-          x: sx, y: sy, vx: (dx / len) * 300, vy: boss.kind === "furnace" ? -180 : (dy / len) * 300,
+          x: sx, y: sy, vx: (dx / len) * stageShotSpeed(300, this.stage.id, this.save.hardMode), vy: boss.kind === "furnace" ? -180 : (dy / len) * 300,
           w: 14, h: 14, friendly: false, damage: 1, life: 2.4, arc: boss.kind === "furnace",
         });
         if (boss.phase >= 2) {
@@ -2133,7 +2210,7 @@ export class Game {
 
   private updateCrushers(dt: number): void {
     for (const c of this.crushers) {
-      c.t += dt;
+      c.t += dt * hazardPulse(this.stage.id);
       c.y = c.baseY + (Math.sin(c.t * 2.1) * 0.5 + 0.5) * c.travel;
       if (overlaps(this.playerRect(), c)) this.hurt(1);
     }
@@ -2141,7 +2218,7 @@ export class Game {
 
   private hazardRect(hazard: { kind: string; x: number; y: number; w: number; h: number }): Rect {
     if (hazard.kind !== "slag") return hazard;
-    const pulse = slagPulse(this.time, hazard.x * 0.01);
+    const pulse = slagPulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01);
     const rise = pulse.hot ? 0 : pulse.warn ? 18 : 36;
     return { x: hazard.x, y: hazard.y + rise, w: hazard.w, h: Math.max(18, hazard.h - rise) };
   }
@@ -2149,13 +2226,13 @@ export class Game {
   private hazardHurts(hazard: { kind: string; x: number; y: number; w: number; h: number }): boolean {
     if (hazard.kind === "lava") return overlaps(this.playerRect(), hazard);
     if (hazard.kind !== "slag") return false;
-    return slagPulse(this.time, hazard.x * 0.01).hot && overlaps(this.playerRect(), this.hazardRect(hazard));
+    return slagPulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01).hot && overlaps(this.playerRect(), this.hazardRect(hazard));
   }
 
   private updateSkyHazards(): void {
     for (const hazard of this.stage.hazards) {
       if (hazard.kind !== "turbine" && hazard.kind !== "laser") continue;
-      const pulse = hazard.kind === "turbine" ? turbinePulse(this.time, hazard.x * 0.01) : laserPulse(this.time, hazard.x * 0.02);
+      const pulse = hazard.kind === "turbine" ? turbinePulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01) : laserPulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.02);
       if (pulse.hot && overlaps(this.playerRect(), hazard)) this.hurt(1);
     }
   }
@@ -2185,7 +2262,7 @@ export class Game {
   private updateSlag(): void {
     for (const hazard of this.stage.hazards) {
       if (hazard.kind !== "slag") continue;
-      const pulse = slagPulse(this.time, hazard.x * 0.01);
+      const pulse = slagPulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01);
       if (pulse.hot && Math.random() < 0.2) this.sparks(hazard.x + hazard.w / 2, hazard.y + 10, "#ff9a3c", 1, 40);
       if (pulse.hot && overlaps(this.playerRect(), this.hazardRect(hazard))) this.hurt(1);
     }
@@ -2238,7 +2315,8 @@ export class Game {
       if (item.taken) continue;
       if (Math.hypot(item.x - (p.x + p.w / 2), item.y - (p.y + p.h / 2)) < 36) {
         item.taken = true;
-        this.award((item.secret ? 4 : 1) * scrapMultiplier(this.save.hardMode));
+        if (item.repair) this.player.hp = Math.min(this.stageHealth(), this.player.hp + 1);
+        else this.award((item.secret ? 4 : 1) * scrapMultiplier(this.save.hardMode));
         this.audio.pickup();
         this.floaters.push({ x: item.x, y: item.y, life: 0.35, kind: "bolt", vx: 0, vy: -40, rot: 0 });
       }
@@ -2272,10 +2350,20 @@ export class Game {
       this.audio.hurt();
       return;
     }
+    if (this.stagePlate) {
+      this.stagePlate = false;
+      this.stagePlateTimer = 3.2;
+      p.invuln = 0.8;
+      p.hurtFlash = 0.16;
+      this.shake = 6;
+      this.sparks(p.x + p.w / 2, p.y + p.h / 2, "#ffe27a", 10, 180);
+      this.audio.hurt();
+      return;
+    }
     p.hp -= amount;
     this.damageTaken += amount;
     this.combo = breakCombo(this.combo);
-    p.invuln = 1.1;
+    p.invuln = stageInvuln(this.stage.id);
     p.hurtFlash = 0.2;
     this.shake = 11;
     this.sparks(p.x + p.w / 2, p.y + p.h / 2, "#ffffff", 8, 180);
@@ -2299,13 +2387,13 @@ export class Game {
     this.checkpoint = checkpoint;
     this.checkpointsHit = hit;
     if (activated) {
-      const pose = respawnAtCheckpoint(checkpoint, STAND_H, maxHealth(this.save));
+      const pose = respawnAtCheckpoint(checkpoint, STAND_H, this.stageHealth());
       this.player.x = pose.x;
       this.player.y = pose.y;
       this.player.hp = pose.hp;
       this.player.invuln = pose.invuln;
     } else {
-      this.player.hp = maxHealth(this.save);
+      this.player.hp = this.stageHealth();
       this.player.invuln = 1.4;
     }
   }
@@ -2546,7 +2634,7 @@ export class Game {
         ctx.stroke();
         ctx.restore();
       }
-      ctx.drawImage(this.assets.bolt, item.x - 14, item.y - 18 + bob, 28, 34);
+      ctx.drawImage(item.repair ? this.assets.shield : this.assets.bolt, item.x - 14, item.y - 18 + bob, 28, 34);
     }
 
     for (const e of this.enemies) {
@@ -2632,6 +2720,12 @@ export class Game {
     if (this.hintTimer > 0 && this.screen === "play") {
       const playHint = menuHint("play", this.touchUi(), this.hintLabels());
       if (playHint) this.outlined(playHint, VIEW_W / 2, 86, 20, "#ffffff");
+    }
+    if (this.grappleTipTimer > 0 && this.screen === "play") {
+      this.outlined(grappleTip(this.touchUi()), VIEW_W / 2, 118, 20, "#7af6ff");
+    }
+    if (this.fallPop > 0 && this.screen === "play") {
+      this.outlined("BACK ON THE PLATFORM", VIEW_W / 2, 154, 22, "#7dffb3");
     }
   }
 
@@ -2791,6 +2885,14 @@ export class Game {
       this.drawThrusters(0, -6, pose.thrust, e.facing);
       this.drawSprite(img, -dw / 2, -dh, dw, dh, e.facing < 0, flash > 0, flash);
       this.ctx.restore();
+      if (e.windup > 0) {
+        this.ctx.save();
+        this.ctx.fillStyle = "rgba(255, 226, 122, 0.9)";
+        this.ctx.beginPath();
+        this.ctx.arc(e.x + e.w / 2, e.y - 8, 7, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.restore();
+      }
       return;
     }
     const pose = walkPose(e.walk, true);
@@ -2799,6 +2901,14 @@ export class Game {
     const leg = e.kind === "riot" ? "#6f7d52" : e.kind === "flame" ? "#c46a2a" : e.kind === "furnace" ? "#8a3030" : e.kind === "sniper" ? "#3aa0b8" : "#c4a15a";
     const facesLeft = e.kind === "flame" || e.kind === "furnace" || e.kind === "sniper";
     this.drawWalker(img, x, y, dw, dh, facesLeft ? e.facing > 0 : e.facing < 0, flash, pose, leg);
+    if (e.windup > 0 && e.kind !== "sniper" && e.kind !== "flame") {
+      this.ctx.save();
+      this.ctx.fillStyle = "rgba(255, 226, 122, 0.9)";
+      this.ctx.beginPath();
+      this.ctx.arc(e.x + e.w / 2, e.y - 10, 7, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    }
     if (e.kind === "sniper" && e.windup > 0) {
       this.ctx.save();
       this.ctx.strokeStyle = "rgba(255, 42, 74, 0.9)";
@@ -3114,7 +3224,7 @@ export class Game {
   }
 
   private drawSlag(hazard: { kind: string; x: number; y: number; w: number; h: number }): void {
-    const pulse = slagPulse(this.time, hazard.x * 0.01);
+    const pulse = slagPulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01);
     const rect = this.hazardRect(hazard);
     const ctx = this.ctx;
     ctx.save();
@@ -3196,7 +3306,7 @@ export class Game {
     ctx.fillStyle = "rgba(12, 28, 48, 0.55)";
     ctx.fillRect(0, 0, VIEW_W, 54);
     this.outlined(this.stage.name, 24, 34, 22, "#ffffff", "left");
-    for (let i = 0; i < maxHealth(this.save); i++) {
+    for (let i = 0; i < this.stageHealth(); i++) {
       ctx.fillStyle = i < this.player.hp ? "#ff5a4a" : "#314257";
       ctx.strokeStyle = "#142033";
       ctx.lineWidth = 3;
@@ -3299,29 +3409,33 @@ export class Game {
     ctx.drawImage(this.assets.bolt, 540, 96, 28, 34);
     this.outlined(String(this.save.scrap), 576, 122, 26, "#ffe27a", "left");
 
-    SHOP_ITEMS.forEach((item, i) => {
-      const card = shopCardRect(i);
-      const owned = item.id !== "repair" && this.save.upgrades[item.id];
-      ctx.fillStyle = i === this.shopIndex ? "rgba(255, 226, 122, 0.92)" : "rgba(24, 36, 52, 0.92)";
-      ctx.strokeStyle = "#142033";
-      ctx.lineWidth = 5;
-      this.roundRect(card.x, card.y, card.w, card.h, 16);
-      ctx.fill();
-      ctx.stroke();
-      const icon = item.id === "repair" || item.id === "armor" || item.id === "shield" ? this.assets.shield : item.id === "plasma" || item.id === "spread" || item.id === "slam" ? this.assets.claw : this.assets.bolt;
-      ctx.drawImage(icon, card.x + card.w / 2 - 28, card.y + 12, 56, 56);
-      const words = item.name.split(" ");
-      const selected = i === this.shopIndex;
-      this.shopText(words[0], card.x + card.w / 2, card.y + 86, 14, selected, selected ? "#142033" : "#ffffff");
-      if (words.length > 1) this.shopText(words.slice(1).join(" "), card.x + card.w / 2, card.y + 104, 14, selected, selected ? "#142033" : "#ffffff");
-      this.shopText(owned ? "OWNED" : `${UPGRADE_COSTS[item.id]} BOLTS`, card.x + card.w / 2, card.y + 126, 14, selected, selected ? "#142033" : "#ffe27a");
-      this.shopText(item.blurb, card.x + card.w / 2, card.y + 144, 12, selected, selected ? "#243044" : "#d7f7ff");
-    });
+    if (portraitShopCanvasCards(document.body.dataset.layout ?? "")) {
+      SHOP_ITEMS.forEach((item, i) => {
+        const card = shopCardRect(i);
+        const owned = item.id !== "repair" && this.save.upgrades[item.id];
+        ctx.fillStyle = i === this.shopIndex ? "rgba(255, 226, 122, 0.92)" : "rgba(24, 36, 52, 0.92)";
+        ctx.strokeStyle = "#142033";
+        ctx.lineWidth = 5;
+        this.roundRect(card.x, card.y, card.w, card.h, 16);
+        ctx.fill();
+        ctx.stroke();
+        const icon = item.id === "repair" || item.id === "armor" || item.id === "shield" ? this.assets.shield : item.id === "plasma" || item.id === "spread" || item.id === "slam" ? this.assets.claw : this.assets.bolt;
+        ctx.drawImage(icon, card.x + card.w / 2 - 28, card.y + 12, 56, 56);
+        const words = item.name.split(" ");
+        const selected = i === this.shopIndex;
+        this.shopText(words[0], card.x + card.w / 2, card.y + 86, 14, selected, selected ? "#142033" : "#ffffff");
+        if (words.length > 1) this.shopText(words.slice(1).join(" "), card.x + card.w / 2, card.y + 104, 14, selected, selected ? "#142033" : "#ffffff");
+        this.shopText(owned ? "OWNED" : `${UPGRADE_COSTS[item.id]} BOLTS`, card.x + card.w / 2, card.y + 126, 14, selected, selected ? "#142033" : "#ffe27a");
+        this.shopText(item.blurb, card.x + card.w / 2, card.y + 144, 12, selected, selected ? "#243044" : "#d7f7ff");
+      });
 
-    this.outlined(this.shopNote, VIEW_W / 2, 500, 18, "#ffffff");
-    this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE");
-    const shopHint = menuHint("shop", this.touchUi(), this.hintLabels());
-    if (shopHint) this.outlined(shopHint, VIEW_W / 2, 640, 18, "#ffffff");
+      this.outlined(this.shopNote, VIEW_W / 2, 500, 18, "#ffffff");
+      this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE");
+      const shopHint = menuHint("shop", this.touchUi(), this.hintLabels());
+      if (shopHint) this.outlined(shopHint, VIEW_W / 2, 640, 18, "#ffffff");
+    } else {
+      this.outlined("TAP AN UPGRADE BELOW", VIEW_W / 2, 280, 28, "#ffffff");
+    }
   }
 
   private menuButton(x: number, y: number, label: string, w = 300, h = 56): void {
@@ -3525,6 +3639,9 @@ export class Game {
           kind: this.boss.kind,
         } : null,
         hp: this.player?.hp ?? 0,
+        maxHp: this.player ? this.stageHealth() : 0,
+        grappleTip: this.grappleTipTimer > 0 ? grappleTip(this.touchUi()) : null,
+        lastSafe: { ...this.lastSafe },
         audio: this.audio.snapshot(),
         layout: document.body.dataset.layout ?? "",
         touchVisible: !this.touchRoot.hidden,

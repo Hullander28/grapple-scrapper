@@ -11,7 +11,7 @@ export function isMiniBossWave(wave: number): boolean {
 }
 
 export function endlessWaveSpawns(wave: number): EndlessSpawn[] {
-  const count = Math.min(8, 2 + Math.floor(wave * 0.8));
+  const count = Math.min(8, 1 + Math.floor((wave + 1) * 0.7));
   const kinds: EnemyKind[] = ["scout", "hover", "riot", "flame"];
   const spawns: EndlessSpawn[] = [];
   for (let i = 0; i < count; i++) {

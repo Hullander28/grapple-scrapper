@@ -214,6 +214,15 @@ await desktop.evaluate(({ shotY }) => {
 }, { shotY });
 await desktop.waitForTimeout(700);
 state = await desktop.evaluate(() => window.__GS.getState());
+if (state.hp >= hpBefore) {
+  await desktop.waitForTimeout(400);
+  await desktop.evaluate(({ shotY }) => {
+    window.__GS.quietEnemies();
+    window.__GS.spawnShot(360, shotY, -220, 0);
+  }, { shotY });
+  await desktop.waitForTimeout(700);
+  state = await desktop.evaluate(() => window.__GS.getState());
+}
 if (state.hp >= hpBefore) throw new Error(`standing hero was not hit by the mid shot: hp ${state.hp}`);
 
 await desktop.evaluate(() => {
