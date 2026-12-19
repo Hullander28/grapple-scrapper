@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BOSS_RUSH_STAGES,
@@ -63,6 +65,11 @@ describe("stage 5 sky dreadnought", () => {
     expect(stage.enemies.filter((enemy) => enemy.kind === "sniper").length).toBeGreaterThanOrEqual(3);
     expect(stage.hazards.some((hazard) => hazard.kind === "turbine")).toBe(true);
     expect(stage.hazards.some((hazard) => hazard.kind === "laser")).toBe(true);
+    const draw = readFileSync(resolve(__dirname, "../src/game/Game.ts"), "utf8");
+    const turbineDraw = draw.slice(draw.indexOf("private drawTurbine"), draw.indexOf("private drawLaserHazard"));
+    expect(turbineDraw).toContain("quadraticCurveTo");
+    expect(turbineDraw).toContain("#ffbf2e");
+    expect(turbineDraw).not.toContain("i * (Math.PI / 2)");
     expect(stage.platforms.some((plat) => plat.moveX || plat.moveY)).toBe(true);
     expect(stage.checkpoints.length).toBeGreaterThanOrEqual(2);
     expect(stage.barrels.length).toBeGreaterThanOrEqual(2);

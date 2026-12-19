@@ -256,6 +256,7 @@ body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
 .stick,
 .btn {
   pointer-events: auto;
+  touch-action: none;
 }
 
 .stick {

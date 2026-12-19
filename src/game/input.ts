@@ -131,7 +131,11 @@ export class Input {
     stick.addEventListener("pointerdown", (e) => {
       if (this.editingTouch) return;
       e.preventDefault();
-      stick.setPointerCapture(e.pointerId);
+      try {
+        stick.setPointerCapture(e.pointerId);
+      } catch {
+        /* WebKit can reject capture if the pointer is already gone */
+      }
       onStick(e);
     });
     stick.addEventListener("pointermove", (e) => {
@@ -151,7 +155,11 @@ export class Input {
       el.addEventListener("pointerdown", (e) => {
         if (this.editingTouch) return;
         e.preventDefault();
-        el.setPointerCapture(e.pointerId);
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          /* Keep the press even if WebKit refuses pointer capture */
+        }
         set(true);
       });
       el.addEventListener("pointerup", () => set(false));

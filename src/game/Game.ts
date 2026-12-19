@@ -3297,31 +3297,91 @@ export class Game {
   }
 
   private drawTurbine(hazard: { kind: string; x: number; y: number; w: number; h: number }): void {
-    const pulse = turbinePulse(this.time, hazard.x * 0.01);
+    const pulse = turbinePulse(this.time * hazardPulse(this.stage.id), hazard.x * 0.01);
     const ctx = this.ctx;
+    const cx = hazard.x + hazard.w / 2;
+    const cy = hazard.y + hazard.h / 2 + 2;
+    const radius = Math.min(hazard.h * 0.46, 32);
     ctx.save();
-    if (pulse.warn) {
-      ctx.fillStyle = "rgba(122, 246, 255, 0.28)";
-      ctx.fillRect(hazard.x, hazard.y - 12, hazard.w, 12);
+    if (pulse.warn || pulse.hot) {
+      ctx.fillStyle = pulse.hot ? "rgba(255, 90, 74, 0.42)" : "rgba(255, 191, 46, 0.34)";
+      ctx.fillRect(hazard.x, hazard.y - 14, hazard.w, 12);
     }
-    ctx.fillStyle = pulse.hot ? "#7af6ff" : pulse.warn ? "#3aa0b8" : "#2b4a62";
+
+    ctx.fillStyle = "#1a2734";
     ctx.strokeStyle = "#142033";
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(hazard.x, hazard.y, hazard.w, hazard.h, 16);
+    ctx.roundRect(hazard.x, hazard.y + 10, hazard.w, hazard.h - 12, 8);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = pulse.hot ? "#ffffff" : "#d7f7ff";
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(hazard.x + 5, hazard.y + 12, hazard.w - 10, 8);
+    ctx.clip();
+    for (let x = hazard.x - 8; x < hazard.x + hazard.w + 8; x += 14) {
+      ctx.fillStyle = Math.floor(x / 14) % 2 === 0 ? "#ffbf2e" : "#142033";
+      ctx.beginPath();
+      ctx.moveTo(x, hazard.y + 20);
+      ctx.lineTo(x + 8, hazard.y + 12);
+      ctx.lineTo(x + 16, hazard.y + 12);
+      ctx.lineTo(x + 8, hazard.y + 20);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = "#31485c";
+    ctx.fillRect(hazard.x + 10, cy - 4, 18, 12);
+    ctx.fillRect(hazard.x + hazard.w - 28, cy - 4, 18, 12);
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(hazard.x + 10, cy - 4, 18, 12);
+    ctx.strokeRect(hazard.x + hazard.w - 28, cy - 4, 18, 12);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 5, 0, Math.PI * 2);
+    ctx.fillStyle = pulse.hot ? "#ff5a4a" : pulse.warn ? "#ffbf2e" : "#8aa0b5";
+    ctx.fill();
     ctx.lineWidth = 4;
-    const cx = hazard.x + hazard.w / 2;
-    const cy = hazard.y + hazard.h / 2;
-    for (let i = 0; i < 4; i++) {
-      const ang = this.time * (pulse.hot ? 14 : 6) + i * (Math.PI / 2);
+    ctx.strokeStyle = "#142033";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = pulse.hot ? "#123044" : "#0e1a26";
+    ctx.fill();
+
+    const spin = this.time * (pulse.hot ? 18 : pulse.warn ? 11 : 7);
+    ctx.fillStyle = pulse.hot ? "#f4fbff" : "#d5e7f2";
+    for (let i = 0; i < 5; i++) {
+      const ang = spin + (i * Math.PI * 2) / 5;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(ang) * 28, cy + Math.sin(ang) * 18);
-      ctx.stroke();
+      ctx.quadraticCurveTo(
+        cx + Math.cos(ang + 0.18) * radius * 0.72,
+        cy + Math.sin(ang + 0.18) * radius * 0.72,
+        cx + Math.cos(ang) * (radius - 3),
+        cy + Math.sin(ang) * (radius - 3),
+      );
+      ctx.quadraticCurveTo(
+        cx + Math.cos(ang + 0.62) * radius * 0.7,
+        cy + Math.sin(ang + 0.62) * radius * 0.7,
+        cx,
+        cy,
+      );
+      ctx.closePath();
+      ctx.fill();
     }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffbf2e";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#142033";
+    ctx.stroke();
     ctx.restore();
   }
 
