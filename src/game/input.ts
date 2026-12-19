@@ -1,3 +1,11 @@
+import {
+  actionHint,
+  loadControls,
+  padHint,
+  type ActionId,
+  type ControlSettings,
+} from "./controls";
+
 export interface InputState {
   left: boolean;
   right: boolean;
@@ -16,6 +24,7 @@ export interface InputState {
 }
 
 export class Input {
+  settings: ControlSettings = loadControls();
   readonly state: InputState = {
     left: false,
     right: false,
@@ -40,14 +49,19 @@ export class Input {
   private prevPause = false;
   private prevConfirm = false;
   private prevMute = false;
+  private prevPad = new Set<number>();
   private touchJump = false;
   private touchGrapple = false;
   private touchFire = false;
+  private touchCrouch = false;
   private touchJumpLatch = false;
   private touchGrappleLatch = false;
   private touchFireLatch = false;
+  private touchCrouchLatch = false;
   private touchPause = false;
   private latched = new Set<string>();
+  private captureHandler: ((kind: "key" | "pad", value: string | number) => void) | null = null;
+  editingTouch = false;
   touchX = 0;
   touchY = 0;
   touchActive = false;
@@ -57,16 +71,43 @@ export class Input {
     window.addEventListener("keyup", (e) => this.onKey(e, false));
   }
 
+  setControls(settings: ControlSettings): void {
+    this.settings = settings;
+  }
+
+  beginCapture(handler: (kind: "key" | "pad", value: string | number) => void): void {
+    this.captureHandler = handler;
+    this.keys.clear();
+    this.latched.clear();
+  }
+
+  cancelCapture(): void {
+    this.captureHandler = null;
+  }
+
+  get capturing(): boolean {
+    return this.captureHandler != null;
+  }
+
+  hint(action: ActionId): string {
+    return actionHint(this.settings, action);
+  }
+
+  padHint(action: ActionId): string {
+    return padHint(this.settings, action);
+  }
+
   bindTouch(root: HTMLElement): void {
     const stick = root.querySelector("#stick") as HTMLElement;
     const knob = root.querySelector("#knob") as HTMLElement;
     const jump = root.querySelector("#btn-jump") as HTMLElement;
     const grapple = root.querySelector("#btn-grapple") as HTMLElement;
     const fire = root.querySelector("#btn-fire") as HTMLElement;
+    const crouch = root.querySelector("#btn-crouch") as HTMLElement;
     const pause = root.querySelector("#btn-pause") as HTMLElement;
 
     const setKnob = (dx: number, dy: number) => {
-      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     };
 
     const onStick = (e: PointerEvent) => {
@@ -88,10 +129,12 @@ export class Input {
     };
 
     stick.addEventListener("pointerdown", (e) => {
+      if (this.editingTouch) return;
       stick.setPointerCapture(e.pointerId);
       onStick(e);
     });
     stick.addEventListener("pointermove", (e) => {
+      if (this.editingTouch) return;
       if (this.touchActive) onStick(e);
     });
     const endStick = () => {
@@ -105,6 +148,7 @@ export class Input {
 
     const hold = (el: HTMLElement, set: (v: boolean) => void) => {
       el.addEventListener("pointerdown", (e) => {
+        if (this.editingTouch) return;
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
         set(true);
@@ -115,7 +159,9 @@ export class Input {
     hold(jump, (v) => { this.touchJump = v; if (v) this.touchJumpLatch = true; });
     hold(grapple, (v) => { this.touchGrapple = v; if (v) this.touchGrappleLatch = true; });
     hold(fire, (v) => { this.touchFire = v; if (v) this.touchFireLatch = true; });
+    hold(crouch, (v) => { this.touchCrouch = v; if (v) this.touchCrouchLatch = true; });
     pause.addEventListener("pointerdown", (e) => {
+      if (this.editingTouch) return;
       e.preventDefault();
       this.touchPause = true;
     });
@@ -123,13 +169,20 @@ export class Input {
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     const code = e.code;
-    const watched = [
-      "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
-      "KeyA", "KeyD", "KeyW", "KeyS",
-      "KeyZ", "KeyJ", "Space", "KeyC", "KeyX", "KeyK",
-      "KeyP", "Escape", "Enter", "KeyM",
-    ];
-    if (watched.includes(code)) e.preventDefault();
+    if (this.captureHandler && down) {
+      if (code === "Tab") return;
+      e.preventDefault();
+      const handler = this.captureHandler;
+      this.captureHandler = null;
+      handler("key", code);
+      return;
+    }
+    const watched = new Set<string>([
+      ...Object.values(this.settings.keyboard).flat(),
+      "Enter",
+      "KeyM",
+    ]);
+    if (watched.has(code)) e.preventDefault();
     if (down) {
       this.keys.add(code);
       this.latched.add(code);
@@ -138,26 +191,42 @@ export class Input {
 
   poll(): InputState {
     const pad = navigator.getGamepads?.()[0] ?? null;
+    if (this.captureHandler && pad) {
+      for (let i = 0; i < pad.buttons.length; i++) {
+        const pressed = !!pad.buttons[i]?.pressed;
+        if (pressed && !this.prevPad.has(i)) {
+          const handler = this.captureHandler;
+          this.captureHandler = null;
+          this.prevPad = new Set([i]);
+          handler("pad", i);
+          break;
+        }
+      }
+    }
+    this.prevPad = new Set(
+      pad ? pad.buttons.map((button, index) => (button.pressed ? index : -1)).filter((index) => index >= 0) : [],
+    );
+    if (this.captureHandler) return this.neutral();
+
     const axisX = pad ? pad.axes[0] ?? 0 : 0;
     const axisY = pad ? pad.axes[1] ?? 0 : 0;
     const btn = (i: number) => !!pad?.buttons[i]?.pressed;
+    const heldKey = (action: ActionId) =>
+      this.settings.keyboard[action].some((code) => this.keys.has(code) || this.latched.has(code));
+    const heldPad = (action: ActionId) => this.settings.gamepad[action].some((index) => btn(index));
 
-    const left = this.keys.has("ArrowLeft") || this.keys.has("KeyA") || axisX < -0.35 || btn(14) || this.touchX < -0.35;
-    const right = this.keys.has("ArrowRight") || this.keys.has("KeyD") || axisX > 0.35 || btn(15) || this.touchX > 0.35;
-    const up = this.keys.has("ArrowUp") || this.keys.has("KeyW") || axisY < -0.35 || btn(12) || this.touchY < -0.4;
-    const down = this.keys.has("ArrowDown") || this.keys.has("KeyS") || axisY > 0.45 || btn(13) || this.touchY > 0.45;
+    const left = heldKey("left") || heldPad("left") || axisX < -0.35 || this.touchX < -0.35;
+    const right = heldKey("right") || heldPad("right") || axisX > 0.35 || this.touchX > 0.35;
+    const up = heldKey("up") || heldPad("up") || axisY < -0.35 || this.touchY < -0.4;
+    const down =
+      heldKey("down") || heldPad("down") || axisY > 0.45 || this.touchY > 0.45 || this.touchCrouch || this.touchCrouchLatch;
 
-    const held = (code: string) => this.keys.has(code) || this.latched.has(code);
-    const jump = held("Space") || held("KeyC") || btn(0) || this.touchJump || this.touchJumpLatch;
-    const grapple =
-      held("KeyZ") || held("KeyJ") ||
-      btn(1) || btn(3) || btn(4) || btn(5) || this.touchGrapple || this.touchGrappleLatch;
-    const fire =
-      held("KeyX") || held("KeyK") ||
-      btn(2) || btn(7) || this.touchFire || this.touchFireLatch;
-    const pause = held("KeyP") || held("Escape") || btn(9) || this.touchPause;
-    const confirm = held("Enter") || jump || held("KeyZ") || this.touchFire || this.touchGrapple;
-    const mute = held("KeyM");
+    const jump = heldKey("jump") || heldPad("jump") || this.touchJump || this.touchJumpLatch;
+    const grapple = heldKey("grapple") || heldPad("grapple") || this.touchGrapple || this.touchGrappleLatch;
+    const fire = heldKey("fire") || heldPad("fire") || this.touchFire || this.touchFireLatch;
+    const pause = heldKey("pause") || heldPad("pause") || this.touchPause;
+    const confirm = this.latched.has("Enter") || this.keys.has("Enter") || jump || fire || grapple;
+    const mute = this.latched.has("KeyM") || this.keys.has("KeyM");
 
     this.state.left = left;
     this.state.right = right;
@@ -184,6 +253,32 @@ export class Input {
     this.touchJumpLatch = false;
     this.touchGrappleLatch = false;
     this.touchFireLatch = false;
+    this.touchCrouchLatch = false;
+    this.latched.clear();
+    return this.state;
+  }
+
+  private neutral(): InputState {
+    this.state.left = false;
+    this.state.right = false;
+    this.state.up = false;
+    this.state.down = false;
+    this.state.jump = false;
+    this.state.grapple = false;
+    this.state.fire = false;
+    this.state.jumpPressed = false;
+    this.state.grapplePressed = false;
+    this.state.firePressed = false;
+    this.state.pausePressed = false;
+    this.state.confirmPressed = false;
+    this.state.mutePressed = false;
+    this.state.anyPressed = false;
+    this.prevJump = false;
+    this.prevGrapple = false;
+    this.prevFire = false;
+    this.prevPause = false;
+    this.prevConfirm = false;
+    this.prevMute = false;
     this.latched.clear();
     return this.state;
   }

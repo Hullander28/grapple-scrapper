@@ -114,6 +114,7 @@ await page.screenshot({ path: `${out}/shop.png` });
 const assetCheck = await page.evaluate(async () => {
   const names = [
     "hero_idle.png", "hero_run.png", "hero_swing.png", "hero_fire.png",
+    "hero_crouch.png", "hero_crouch_fire.png",
     "mech_scout.png", "mech_riot.png", "mech_riot_open.png", "mech_hover.png", "mech_boss.png",
     "riot_shield.png", "girder.png", "hook.png", "claw.png", "bolt.png", "burst.png",
     "sky.jpg", "shop.jpg",

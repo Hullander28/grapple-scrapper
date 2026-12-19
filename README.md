@@ -1,6 +1,6 @@
 # Grapple Scrapper
 
-An original arcade action-platformer by Hullander Games. Cross floating junkyards with a magnet grapple arm, and jump to dodge mech fire.
+An original arcade action-platformer by Hullander Games. Cross floating junkyards with a magnet grapple arm, then jump or crouch to dodge mech fire.
 
 ## Play
 
@@ -11,14 +11,15 @@ npm run dev
 
 ## Controls
 
-- Keyboard: Arrows / WASD move and aim, Space / C jump, Z / J grapple, X / K fire, Down + Grapple or release to detach, P / Esc pause, M mute. Up and W aim the grapple and do not jump.
-- Gamepad: stick or D-pad aim, A jump, LB / RB / B / Y grapple, X / RT fire, Start pause
-- Touch: on-screen stick, JUMP, GRAPPLE, and FIRE
+- Keyboard: Arrows / WASD move and aim, Down / S / V crouch, Space / C jump, Z / J grapple, X / K fire, Down + Grapple or release to detach, P / Esc pause, M mute. Up and W aim the grapple and do not jump. Crouch lowers the hurtbox so mid-height shots pass overhead.
+- Gamepad: stick or D-pad aim, D-pad Down or LT crouch, A jump, LB / RB / B / Y grapple, X / RT fire, Start pause
+- Touch: on-screen stick, JUMP, CROUCH, GRAPPLE, and FIRE
+- CONTROLS on the title screen and pause menu remaps keys and controller buttons, and lets you drag, resize, and fade the touch layout. Settings save in the browser.
 
 ## Scripts
 
 - `npm run build` — typecheck and production build
-- `npm test` — grapple physics tests
+- `npm test` — grapple, jump, crouch, and control remap tests
 
 ## GitHub Pages
 

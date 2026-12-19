@@ -3,6 +3,8 @@ export interface GameAssets {
   heroRun: HTMLImageElement;
   heroSwing: HTMLImageElement;
   heroFire: HTMLImageElement;
+  heroCrouch: HTMLImageElement;
+  heroCrouchFire: HTMLImageElement;
   scout: HTMLImageElement;
   riot: HTMLImageElement;
   riotOpen: HTMLImageElement;
@@ -23,6 +25,8 @@ const FILES: Record<keyof GameAssets, string> = {
   heroRun: "hero_run.png",
   heroSwing: "hero_swing.png",
   heroFire: "hero_fire.png",
+  heroCrouch: "hero_crouch.png",
+  heroCrouchFire: "hero_crouch_fire.png",
   scout: "mech_scout.png",
   riot: "mech_riot.png",
   riotOpen: "mech_riot_open.png",

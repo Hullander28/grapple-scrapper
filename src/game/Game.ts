@@ -1,5 +1,7 @@
 import { loadAssets, type GameAssets } from "./assets";
 import { AudioBus } from "./audio";
+import { ControlsUi } from "./controlsUi";
+import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
 import { Input, type InputState } from "./input";
 import { STAGES, type StageDef } from "./levels";
 import {
@@ -39,7 +41,7 @@ const VIEW_W = 1280;
 const VIEW_H = 720;
 const DT = 1 / 60;
 
-type Screen = "title" | "select" | "play" | "pause" | "shop" | "gameover" | "victory";
+type Screen = "title" | "select" | "play" | "pause" | "shop" | "gameover" | "victory" | "controls";
 type GrappleMode = "idle" | "flying" | "swing" | "pull" | "retract";
 
 interface Player {
@@ -56,6 +58,7 @@ interface Player {
   fireFlash: number;
   hurtFlash: number;
   holdingScrap: boolean;
+  crouching: boolean;
 }
 
 interface Enemy {
@@ -148,6 +151,8 @@ export class Game {
   private ctx: CanvasRenderingContext2D;
   private assets!: GameAssets;
   private input = new Input();
+  private controlsUi: ControlsUi;
+  private controlsFrom: "title" | "pause" = "title";
   private audio = new AudioBus();
   private save: SaveData = loadSave();
   private screen: Screen = "title";
@@ -186,12 +191,24 @@ export class Game {
   private touchRoot: HTMLElement;
   showTouch = false;
 
-  constructor(canvas: HTMLCanvasElement, touchRoot: HTMLElement) {
+  constructor(canvas: HTMLCanvasElement, touchRoot: HTMLElement, controlsRoot: HTMLElement) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unsupported");
     this.ctx = ctx;
     this.touchRoot = touchRoot;
+    this.controlsUi = new ControlsUi(controlsRoot, touchRoot);
+    this.input.setControls(this.controlsUi.current());
+    this.controlsUi.onListen = (listening) => {
+      if (!listening) {
+        this.input.cancelCapture();
+        return;
+      }
+      this.input.beginCapture((kind, value) => {
+        if (kind === "key") this.controlsUi.captureKey(String(value));
+        else this.controlsUi.capturePad(Number(value));
+      });
+    };
     this.input.bindTouch(touchRoot);
     this.detectTouch();
     canvas.addEventListener("pointerdown", (e) => this.onPointer(e));
@@ -214,6 +231,7 @@ export class Game {
         this.update(input, DT);
         this.acc -= DT;
       }
+      this.applyTouchVisibility();
       this.draw();
       requestAnimationFrame(loop);
     };
@@ -227,7 +245,11 @@ export class Game {
   }
 
   private applyTouchVisibility(): void {
-    this.touchRoot.hidden = !this.showTouch;
+    const preview = this.controlsUi.touchTabOpen();
+    this.touchRoot.hidden = !(this.showTouch || preview);
+    this.touchRoot.classList.toggle("editing", preview);
+    this.input.editingTouch = preview;
+    if (!this.controlsUi.isOpen()) this.controlsUi.applyLayout(this.controlsUi.current());
   }
 
   private async unlockAudio(): Promise<void> {
@@ -250,7 +272,7 @@ export class Game {
 
   private resumeAudioIfAllowed(): void {
     if (document.hidden || this.save.muted) return;
-    if (this.screen === "pause" || this.screen === "title" || this.screen === "gameover" || this.screen === "victory") {
+    if (this.screen === "pause" || this.screen === "title" || this.screen === "controls" || this.screen === "gameover" || this.screen === "victory") {
       this.audio.setHeld(true);
       return;
     }
@@ -268,10 +290,13 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * VIEW_W;
     const y = ((e.clientY - rect.top) / rect.height) * VIEW_H;
-    if (this.screen === "title") {
-      if (y > 430 && y < 490) this.beginFromTitle();
-      else if (y > 500 && y < 555) this.screen = "select";
-      else if (y > 565 && y < 620) this.toggleMute();
+    if (this.screen === "controls") {
+      return;
+    } else if (this.screen === "title") {
+      if (y > 372 && y < 428) this.beginFromTitle();
+      else if (y > 430 && y < 486) this.screen = "select";
+      else if (y > 488 && y < 544) this.openControls("title");
+      else if (y > 546 && y < 602) this.toggleMute();
     } else if (this.screen === "select") {
       const stage = Math.floor((x - 180) / 320) + 1;
       if (stage >= 1 && stage <= 3 && stage <= this.save.unlockedStage) this.startStage(stage);
@@ -285,15 +310,16 @@ export class Game {
         }
       }
     } else if (this.screen === "pause") {
-      if (y > 300 && y < 350) {
+      if (y > 246 && y < 294) {
         this.screen = "play";
         this.audio.setHeld(false);
         void this.audio.unlock();
       }
-      else if (y > 360 && y < 410) this.startStage(this.stage.id);
-      else if (y > 420 && y < 470) this.toggleMute();
-      else if (y > 480 && y < 530) this.toggleTouch();
-      else if (y > 540 && y < 590) this.goTitle();
+      else if (y > 294 && y < 342) this.startStage(this.stage.id);
+      else if (y > 342 && y < 390) this.openControls("pause");
+      else if (y > 390 && y < 438) this.toggleMute();
+      else if (y > 438 && y < 486) this.toggleTouch();
+      else if (y > 486 && y < 534) this.goTitle();
     } else if (this.screen === "gameover") {
       if (y > 400 && y < 460) this.respawn();
       else this.goTitle();
@@ -322,6 +348,20 @@ export class Game {
     this.startStage(Math.min(this.save.unlockedStage, 3));
   }
 
+  private openControls(from: "title" | "pause"): void {
+    this.controlsFrom = from;
+    this.screen = "controls";
+    this.audio.setHeld(true);
+    this.controlsUi.open(() => {
+      this.input.setControls(this.controlsUi.current());
+      this.input.cancelCapture();
+      this.screen = from;
+      this.applyTouchVisibility();
+    });
+    this.applyTouchVisibility();
+    this.audio.ui();
+  }
+
   startStage(id: number): void {
     const stage = STAGES[id - 1];
     this.stage = stage;
@@ -334,8 +374,8 @@ export class Game {
       y: stage.startY,
       vx: 0,
       vy: 0,
-      w: 44,
-      h: 74,
+      w: STAND_W,
+      h: STAND_H,
       facing: 1,
       onGround: true,
       hp: maxHealth(this.save),
@@ -343,6 +383,7 @@ export class Game {
       fireFlash: 0,
       hurtFlash: 0,
       holdingScrap: false,
+      crouching: false,
     };
     this.checkpoint = { x: stage.startX, y: stage.startY };
     this.checkpointsHit = new Set();
@@ -418,6 +459,11 @@ export class Game {
     if (input.anyPressed) void this.unlockAudio();
     if (input.mutePressed) this.toggleMute();
 
+    if (this.screen === "controls") {
+      this.audio.setHeld(true);
+      if (!this.input.capturing && input.pausePressed) this.controlsUi.close(false);
+      return;
+    }
     if (this.screen === "title") {
       this.audio.setTheme("title");
       this.audio.setHeld(true);
@@ -491,11 +537,13 @@ export class Game {
     if (input.right) p.facing = 1;
 
     const latched = this.grappleMode === "swing" || this.grappleMode === "pull";
+    this.updateCrouch(input);
     this.jumpMemory = tickJumpMemory(this.jumpMemory, p.onGround, input.jumpPressed, dt);
     if (canConsumeJump(this.jumpMemory, latched)) this.performJump();
     if (latched && (input.down && input.grapplePressed || !input.grapple)) {
       this.releaseGrapple(true);
     } else if (!latched && input.grapplePressed && this.grappleMode === "idle") {
+      this.setCrouch(false);
       this.fireGrapple(input);
     }
 
@@ -850,8 +898,32 @@ export class Game {
     }
   }
 
+  private updateCrouch(input: InputState): void {
+    const p = this.player;
+    const latched = this.grappleMode === "swing" || this.grappleMode === "pull";
+    const want = p.onGround && input.down && !latched && this.grappleMode === "idle" && !input.jumpPressed && !input.grapplePressed;
+    this.setCrouch(want);
+  }
+
+  private setCrouch(crouch: boolean): void {
+    const p = this.player;
+    if (crouch === p.crouching) return;
+    const feet = p.y + p.h;
+    if (crouch) {
+      p.h = CROUCH_H;
+      p.y = feet - p.h;
+      p.crouching = true;
+      return;
+    }
+    if (!canStand(p.x, feet, this.stage.platforms)) return;
+    p.h = STAND_H;
+    p.y = feet - p.h;
+    p.crouching = false;
+  }
+
   private performJump(): void {
     const p = this.player;
+    this.setCrouch(false);
     p.vy = -JUMP_SPEED;
     p.onGround = false;
     this.jumpMemory = consumeJump();
@@ -876,7 +948,7 @@ export class Game {
     for (const d of dirs) {
       this.shots.push({
         x: p.x + (p.facing > 0 ? p.w : -8),
-        y: p.y + 28,
+        y: p.y + (p.crouching ? 12 : 28),
         vx: p.facing * (heavy ? 620 : 760),
         vy: d * 420,
         w: heavy ? 18 : 12,
@@ -888,7 +960,7 @@ export class Game {
     }
     p.fireFlash = heavy ? 0.28 : 0.16;
     this.audio.shoot();
-    this.burst(p.x + (p.facing > 0 ? p.w + 8 : -4), p.y + 30, "#ffe27a", 4);
+    this.burst(p.x + (p.facing > 0 ? p.w + 8 : -4), p.y + (p.crouching ? 16 : 30), "#ffe27a", 4);
   }
 
   private flingScrap(): void {
@@ -935,15 +1007,14 @@ export class Game {
       if (e.cooldown <= 0 && Math.abs(p.x - e.x) < 520) {
         e.cooldown = e.kind === "riot" ? 1.8 : 1.35;
         const sx = e.x + e.w / 2;
-        const sy = e.y + e.h * 0.4;
         const dx = p.x + p.w / 2 - sx;
-        const dy = p.y + p.h / 2 - sy;
-        const len = Math.hypot(dx, dy) || 1;
+        const feet = p.onGround ? p.y + p.h : (this.groundBelow(p.x + p.w / 2, p.y + p.h) ?? p.y + p.h);
+        const sy = standingShotY(feet);
         this.shots.push({
           x: sx,
           y: sy,
-          vx: (dx / len) * (e.kind === "hover" ? 280 : 240),
-          vy: (dy / len) * (e.kind === "hover" ? 280 : 240),
+          vx: Math.sign(dx || 1) * (e.kind === "hover" ? 280 : 240),
+          vy: 0,
           w: 10,
           h: 10,
           friendly: false,
@@ -1207,12 +1278,12 @@ export class Game {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
-    if (this.screen === "title" || this.screen === "select") this.drawTitle();
+    if (this.screen === "title" || this.screen === "select" || (this.screen === "controls" && this.controlsFrom === "title")) this.drawTitle();
     else if (this.screen === "shop") this.drawShop();
     else {
       this.drawWorld();
       this.drawHud();
-      if (this.screen === "pause") this.drawPause();
+      if (this.screen === "pause" || (this.screen === "controls" && this.controlsFrom === "pause")) this.drawPause();
       if (this.screen === "gameover") this.drawGameOver();
       if (this.screen === "victory") this.drawVictory();
     }
@@ -1239,12 +1310,25 @@ export class Game {
     this.outlined("HULLANDER GAMES", VIEW_W / 2, 178, 28, "#ffffff");
     this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
 
-    if (this.screen === "title") {
-      this.menuButton(VIEW_W / 2, 460, "START RUN");
-      this.menuButton(VIEW_W / 2, 525, "STAGE SELECT");
-      this.menuButton(VIEW_W / 2, 590, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-      this.outlined("ARROWS / WASD AIM    SPACE / C JUMP    Z / J GRAPPLE    X / K FIRE    P PAUSE", VIEW_W / 2, 660, 16, "#ffffff");
-      this.outlined("PAD: A JUMP   LB / B GRAPPLE   X / RT FIRE   START PAUSE     TOUCH: JUMP + GRAPPLE + FIRE", VIEW_W / 2, 688, 15, "#e8f7ff");
+    if (this.screen === "title" || this.screen === "controls") {
+      this.menuButton(VIEW_W / 2, 400, "START RUN");
+      this.menuButton(VIEW_W / 2, 458, "STAGE SELECT");
+      this.menuButton(VIEW_W / 2, 516, "CONTROLS");
+      this.menuButton(VIEW_W / 2, 574, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
+      this.outlined(
+        `${this.input.hint("left")}/${this.input.hint("right")} MOVE   ${this.input.hint("up")} AIM   ${this.input.hint("down")} CROUCH   ${this.input.hint("jump")} JUMP`,
+        VIEW_W / 2,
+        648,
+        16,
+        "#ffffff",
+      );
+      this.outlined(
+        `${this.input.hint("grapple")} GRAPPLE   ${this.input.hint("fire")} FIRE   ${this.input.hint("pause")} PAUSE    PAD ${this.input.padHint("jump")} JUMP  ${this.input.padHint("fire")} FIRE`,
+        VIEW_W / 2,
+        676,
+        15,
+        "#e8f7ff",
+      );
     } else {
       this.outlined("STAGE SELECT", VIEW_W / 2, 280, 36, "#ffffff");
       STAGES.forEach((stage, i) => {
@@ -1357,7 +1441,13 @@ export class Game {
     ctx.restore();
 
     if (this.hintTimer > 0 && this.screen === "play") {
-      this.outlined("JUMP TO DODGE  ·  AIM WITH MOVE  ·  HOLD GRAPPLE TO SWING  ·  UP REELS IN", VIEW_W / 2, 86, 20, "#ffffff");
+      this.outlined(
+        `${this.input.hint("jump")} JUMP  ·  ${this.input.hint("down")} CROUCH UNDER SHOTS  ·  ${this.input.hint("grapple")} SWING  ·  ${this.input.hint("up")} REEL`,
+        VIEW_W / 2,
+        86,
+        20,
+        "#ffffff",
+      );
     }
   }
 
@@ -1395,9 +1485,10 @@ export class Game {
     }
     let img = this.assets.heroIdle;
     if (this.grappleMode === "swing" || this.grappleMode === "pull" || !p.onGround) img = this.assets.heroSwing;
+    else if (p.crouching) img = p.fireFlash > 0.08 ? this.assets.heroCrouchFire : this.assets.heroCrouch;
     else if (Math.abs(p.vx) > 30) img = this.assets.heroRun;
-    if (p.fireFlash > 0.08) img = this.assets.heroFire;
-    const dw = img === this.assets.heroFire ? 128 : img === this.assets.heroSwing ? 108 : 92;
+    if (!p.crouching && p.fireFlash > 0.08) img = this.assets.heroFire;
+    const dw = img === this.assets.heroFire || img === this.assets.heroCrouchFire ? 128 : img === this.assets.heroSwing ? 108 : 92;
     const dh = dw * (img.height / img.width);
     const dx = p.x + p.w / 2 - dw / 2;
     const dy = p.y + p.h - dh + 4;
@@ -1512,13 +1603,20 @@ export class Game {
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(8, 18, 32, 0.72)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    this.outlined("PAUSED", VIEW_W / 2, 220, 56, "#ffe27a");
-    this.outlined("RESUME", VIEW_W / 2, 330, 28, "#ffffff");
-    this.outlined("RESTART STAGE", VIEW_W / 2, 390, 28, "#ffffff");
-    this.outlined(this.save.muted ? "SOUND: OFF" : "SOUND: ON", VIEW_W / 2, 450, 28, "#ffffff");
-    this.outlined(this.showTouch ? "TOUCH CONTROLS: ON" : "TOUCH CONTROLS: OFF", VIEW_W / 2, 510, 28, "#ffffff");
-    this.outlined("TITLE", VIEW_W / 2, 570, 28, "#ffffff");
-    this.outlined("SPACE / C JUMP   Z GRAPPLE   X FIRE   DOWN+GRAPPLE DETACH   M MUTE", VIEW_W / 2, 640, 18, "#d7f7ff");
+    this.outlined("PAUSED", VIEW_W / 2, 180, 56, "#ffe27a");
+    this.outlined("RESUME", VIEW_W / 2, 270, 28, "#ffffff");
+    this.outlined("RESTART STAGE", VIEW_W / 2, 318, 28, "#ffffff");
+    this.outlined("CONTROLS", VIEW_W / 2, 366, 28, "#ffe27a");
+    this.outlined(this.save.muted ? "SOUND: OFF" : "SOUND: ON", VIEW_W / 2, 414, 28, "#ffffff");
+    this.outlined(this.showTouch ? "TOUCH CONTROLS: ON" : "TOUCH CONTROLS: OFF", VIEW_W / 2, 462, 28, "#ffffff");
+    this.outlined("TITLE", VIEW_W / 2, 510, 28, "#ffffff");
+    this.outlined(
+      `${this.input.hint("jump")} JUMP   ${this.input.hint("down")} CROUCH   ${this.input.hint("grapple")} GRAPPLE   ${this.input.hint("fire")} FIRE   ${this.input.hint("pause")} PAUSE`,
+      VIEW_W / 2,
+      580,
+      18,
+      "#d7f7ff",
+    );
   }
 
   private drawGameOver(): void {
@@ -1664,6 +1762,9 @@ export class Game {
         screen: this.screen,
         stage: this.stage?.id ?? 0,
         player: this.player ? { ...this.player } : null,
+        hurtbox: this.player ? this.playerRect() : null,
+        shots: this.shots.map((shot) => ({ ...shot })),
+        controls: this.controlsUi.current(),
         grapple: this.grappleMode,
         claw: { ...this.claw },
         latch: this.latch?.id ?? null,
@@ -1681,6 +1782,14 @@ export class Game {
       buy: (index: number) => { this.shopIndex = index; this.buySelected(); },
       hurt: () => this.hurt(1),
       killBoss: () => this.killBoss(),
+      openControls: (from: "title" | "pause") => this.openControls(from),
+      quietEnemies: () => {
+        for (const enemy of this.enemies) enemy.cooldown = 99;
+        this.shots = [];
+      },
+      spawnShot: (x: number, y: number, vx: number, vy: number) => {
+        this.shots.push({ x, y, vx, vy, w: 10, h: 10, friendly: false, damage: 1, life: 2.4 });
+      },
       warp: (x: number, y: number) => {
         if (!this.player) return;
         this.player.x = x;

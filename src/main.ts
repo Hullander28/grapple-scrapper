@@ -2,9 +2,10 @@ import { Game } from "./game/Game";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const touch = document.querySelector<HTMLElement>("#touch");
-if (!canvas || !touch) throw new Error("Missing game root");
+const controls = document.querySelector<HTMLElement>("#controls-ui");
+if (!canvas || !touch || !controls) throw new Error("Missing game root");
 
-const game = new Game(canvas, touch);
+const game = new Game(canvas, touch, controls);
 void game.start().catch((err: unknown) => {
   const message = err instanceof Error ? err.message : "Failed to start";
   const ctx = canvas.getContext("2d");
