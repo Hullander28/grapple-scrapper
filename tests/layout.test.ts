@@ -49,6 +49,8 @@ describe("responsive layout", () => {
     expect(gameplayTouchVisible("select", true, false)).toBe(false);
     expect(gameplayTouchVisible("gameover", true, false)).toBe(false);
     expect(gameplayTouchVisible("victory", true, false)).toBe(false);
+    expect(gameplayTouchVisible("clear", true, false)).toBe(false);
+    expect(gameplayTouchVisible("audio", true, false)).toBe(false);
     expect(gameplayTouchVisible("play", true, false)).toBe(true);
     expect(gameplayTouchVisible("controls", true, true)).toBe(true);
   });

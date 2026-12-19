@@ -1,4 +1,4 @@
-export type EnemyKind = "scout" | "riot" | "hover";
+export type EnemyKind = "scout" | "riot" | "hover" | "flame" | "furnace";
 
 export interface PlatformDef {
   x: number;
@@ -25,12 +25,17 @@ export interface PickupDef {
 }
 
 export interface HazardDef {
-  kind: "crusher" | "lava";
+  kind: "crusher" | "lava" | "slag";
   x: number;
   y: number;
   w: number;
   h: number;
   travel?: number;
+}
+
+export interface CacheDef {
+  x: number;
+  y: number;
 }
 
 export interface StageDef {
@@ -47,8 +52,10 @@ export interface StageDef {
   hazards: HazardDef[];
   checkpoints: { x: number; y: number }[];
   barrels: { x: number; y: number }[];
+  caches: CacheDef[];
   exitX: number;
   boss?: boolean;
+  foundry?: boolean;
 }
 
 export const STAGES: StageDef[] = [
@@ -112,6 +119,11 @@ export const STAGES: StageDef[] = [
       { x: 900, y: 620 },
       { x: 2140, y: 620 },
       { x: 4080, y: 620 },
+    ],
+    caches: [
+      { x: 1760, y: 250 },
+      { x: 2620, y: 150 },
+      { x: 4300, y: 270 },
     ],
   },
   {
@@ -182,6 +194,11 @@ export const STAGES: StageDef[] = [
       { x: 2720, y: 620 },
       { x: 4180, y: 820 },
     ],
+    caches: [
+      { x: 1460, y: 470 },
+      { x: 1960, y: 330 },
+      { x: 3400, y: 250 },
+    ],
   },
   {
     id: 3,
@@ -250,5 +267,115 @@ export const STAGES: StageDef[] = [
       { x: 2920, y: 820 },
       { x: 3920, y: 800 },
     ],
+    caches: [
+      { x: 1600, y: 450 },
+      { x: 2600, y: 410 },
+      { x: 5120, y: 310 },
+    ],
+  },
+  {
+    id: 4,
+    name: "MOLTEN FOUNDRY",
+    width: 6400,
+    height: 1100,
+    startX: 80,
+    startY: 820,
+    exitX: 6180,
+    boss: true,
+    foundry: true,
+    platforms: [
+      { x: 0, y: 880, w: 540, h: 54 },
+      { x: 760, y: 820, w: 360, h: 50 },
+      { x: 1300, y: 760, w: 320, h: 50 },
+      { x: 1800, y: 860, w: 380, h: 50 },
+      { x: 2360, y: 720, w: 300, h: 50 },
+      { x: 2840, y: 820, w: 380, h: 50 },
+      { x: 3400, y: 700, w: 300, h: 50 },
+      { x: 3880, y: 800, w: 420, h: 54 },
+      { x: 4480, y: 860, w: 1920, h: 60 },
+    ],
+    hooks: [
+      { x: 640, y: 560 },
+      { x: 1140, y: 500 },
+      { x: 1620, y: 470 },
+      { x: 2140, y: 530 },
+      { x: 2620, y: 430 },
+      { x: 3140, y: 490 },
+      { x: 3640, y: 410 },
+      { x: 4780, y: 420 },
+      { x: 5180, y: 340 },
+      { x: 5560, y: 420 },
+      { x: 5900, y: 360 },
+    ],
+    enemies: [
+      { kind: "flame", x: 900, y: 820 },
+      { kind: "riot", x: 1420, y: 760 },
+      { kind: "hover", x: 1920, y: 640 },
+      { kind: "flame", x: 2480, y: 720 },
+      { kind: "hover", x: 3000, y: 620 },
+      { kind: "scout", x: 3520, y: 700 },
+      { kind: "flame", x: 4040, y: 800 },
+    ],
+    pickups: [
+      { x: 260, y: 820 },
+      { x: 1380, y: 700 },
+      { x: 3460, y: 640 },
+    ],
+    hazards: [
+      { kind: "slag", x: 540, y: 980, w: 220, h: 80 },
+      { kind: "slag", x: 1120, y: 980, w: 180, h: 80 },
+      { kind: "slag", x: 1620, y: 980, w: 180, h: 80 },
+      { kind: "crusher", x: 2180, y: 400, w: 84, h: 110, travel: 180 },
+      { kind: "slag", x: 3220, y: 980, w: 180, h: 80 },
+      { kind: "slag", x: 4300, y: 980, w: 180, h: 70 },
+      { kind: "crusher", x: 5000, y: 360, w: 90, h: 120, travel: 190 },
+    ],
+    checkpoints: [
+      { x: 1340, y: 760 },
+      { x: 3040, y: 820 },
+      { x: 4560, y: 860 },
+    ],
+    barrels: [
+      { x: 1360, y: 760 },
+      { x: 2940, y: 820 },
+      { x: 3960, y: 800 },
+    ],
+    caches: [
+      { x: 1620, y: 440 },
+      { x: 2620, y: 400 },
+      { x: 5180, y: 310 },
+    ],
   },
 ];
+
+export const ENDLESS_ARENA: StageDef = {
+  id: 0,
+  name: "ENDLESS SCRAPYARD",
+  width: 1280,
+  height: 900,
+  startX: 180,
+  startY: 546,
+  exitX: 9999,
+  platforms: [
+    { x: 0, y: 620, w: 1280, h: 54 },
+    { x: 180, y: 460, w: 220, h: 40 },
+    { x: 880, y: 460, w: 220, h: 40 },
+    { x: 500, y: 340, w: 280, h: 40 },
+  ],
+  hooks: [
+    { x: 280, y: 220 },
+    { x: 520, y: 180 },
+    { x: 760, y: 180 },
+    { x: 1000, y: 220 },
+  ],
+  enemies: [],
+  pickups: [],
+  hazards: [],
+  checkpoints: [],
+  barrels: [
+    { x: 420, y: 620 },
+    { x: 820, y: 620 },
+  ],
+  caches: [],
+};
+

@@ -1,6 +1,6 @@
 # Grapple Scrapper
 
-An original arcade action-platformer by Hullander Games. Cross floating junkyards with a magnet grapple arm, then jump or crouch to dodge mech fire.
+An original arcade action-platformer by Hullander Games. Cross floating junkyards and the molten foundry with a magnet grapple arm, then jump or crouch to dodge mech fire.
 
 ## Play
 
@@ -19,7 +19,7 @@ npm run dev
 ## Scripts
 
 - `npm run build` — typecheck and production build
-- `npm test` — grapple, jump, crouch, run animation, enemy animation, juice, layout, save progress, checkpoints, grapple tricks, and control remap tests
+- `npm test` — grapple, jump, crouch, run animation, enemy animation, juice, layout, save progress, checkpoints, grapple tricks, Stage 4, combo ranks, endless mode, audio volumes, and control remap tests
 
 ## GitHub Pages
 

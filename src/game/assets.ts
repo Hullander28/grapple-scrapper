@@ -12,12 +12,15 @@ export interface GameAssets {
   shield: HTMLImageElement;
   hover: HTMLImageElement;
   boss: HTMLImageElement;
+  flame: HTMLImageElement;
+  furnace: HTMLImageElement;
   girder: HTMLImageElement;
   hook: HTMLImageElement;
   claw: HTMLImageElement;
   bolt: HTMLImageElement;
   burst: HTMLImageElement;
   sky: HTMLImageElement;
+  foundry: HTMLImageElement;
   shop: HTMLImageElement;
 }
 
@@ -34,12 +37,15 @@ const FILES: Record<Exclude<keyof GameAssets, "heroRunFrames">, string> = {
   shield: "riot_shield.png",
   hover: "mech_hover.png",
   boss: "mech_boss.png",
+  flame: "mech_flame.png",
+  furnace: "mech_furnace.png",
   girder: "girder.png",
   hook: "hook.png",
   claw: "claw.png",
   bolt: "bolt.png",
   burst: "burst.png",
   sky: "sky.jpg",
+  foundry: "foundry.jpg",
   shop: "shop.jpg",
 };
 

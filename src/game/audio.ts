@@ -1,4 +1,5 @@
 import { leaveAudioAction, shouldResumeAudio, type AudioLeaveReason } from "./audioGate";
+import { musicStep, musicTempo, type MusicTheme } from "./music";
 
 type Voice = OscillatorNode | AudioBufferSourceNode;
 
@@ -13,12 +14,20 @@ export class AudioBus {
   private held = false;
   private closed = false;
   muted = false;
-  private theme: "title" | "stage" | "boss" | "shop" = "title";
+  musicVolume = 0.8;
+  sfxVolume = 1;
+  private theme: MusicTheme = "title";
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) this.silence();
     else this.resumeIfAllowed();
+  }
+
+  setVolumes(music: number, sfx: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, music));
+    this.sfxVolume = Math.max(0, Math.min(1, sfx));
+    this.applyVolumes();
   }
 
   setHeld(held: boolean): void {
@@ -34,9 +43,14 @@ export class AudioBus {
     this.resumeIfAllowed();
   }
 
-  setTheme(theme: "title" | "stage" | "boss" | "shop"): void {
+  setTheme(theme: MusicTheme): void {
+    if (this.theme === theme) return;
     this.theme = theme;
     this.step = 0;
+    if (this.musicTimer != null) {
+      this.stopMusic();
+      this.startMusic();
+    }
   }
 
   leave(reason: AudioLeaveReason): void {
@@ -46,7 +60,7 @@ export class AudioBus {
     else this.silence();
   }
 
-  snapshot(): { state: string; muted: boolean; held: boolean; master: number; music: boolean; voices: number } {
+  snapshot(): { state: string; muted: boolean; held: boolean; master: number; music: boolean; voices: number; musicVolume: number; sfxVolume: number; theme: MusicTheme } {
     return {
       state: this.ctx?.state ?? (this.closed ? "closed" : "none"),
       muted: this.muted,
@@ -54,6 +68,9 @@ export class AudioBus {
       master: this.master?.gain.value ?? 0,
       music: this.musicTimer != null,
       voices: this.voices.size,
+      musicVolume: this.musicVolume,
+      sfxVolume: this.sfxVolume,
+      theme: this.theme,
     };
   }
 
@@ -69,6 +86,9 @@ export class AudioBus {
   checkpoint(): void { this.blip(523, 0.08, "triangle"); this.blip(659, 0.08, "triangle"); this.blip(784, 0.12, "triangle"); this.blip(1046, 0.1, "triangle"); }
   ui(): void { this.blip(440, 0.05, "square"); }
   buy(): void { this.blip(587, 0.07, "triangle"); this.blip(880, 0.1, "triangle"); }
+  flame(): void { this.noise(0.18, 0.22, undefined, 600); this.blip(140, 0.16, "sawtooth"); }
+  combo(): void { this.blip(660, 0.06, "square"); this.blip(880, 0.08, "triangle"); }
+  cache(): void { this.blip(523, 0.08, "triangle"); this.blip(784, 0.1, "triangle"); this.blip(1046, 0.12, "square"); }
 
   private createContext(): void {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -76,14 +96,18 @@ export class AudioBus {
     this.master = this.ctx.createGain();
     this.musicGain = this.ctx.createGain();
     this.sfxGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.22;
-    this.sfxGain.gain.value = 0.55;
+    this.applyVolumes();
     this.musicGain.connect(this.master);
     this.sfxGain.connect(this.master);
     this.master.connect(this.ctx.destination);
     this.master.gain.value = 0;
     this.closed = false;
     this.voices.clear();
+  }
+
+  private applyVolumes(): void {
+    if (this.musicGain) this.musicGain.gain.value = 0.22 * this.musicVolume;
+    if (this.sfxGain) this.sfxGain.gain.value = 0.55 * this.sfxVolume;
   }
 
   private canPlay(): boolean {
@@ -142,7 +166,7 @@ export class AudioBus {
 
   private startMusic(): void {
     if (this.musicTimer != null || !this.canPlay()) return;
-    this.musicTimer = window.setInterval(() => this.tickMusic(), 140);
+    this.musicTimer = window.setInterval(() => this.tickMusic(), musicTempo(this.theme));
   }
 
   private stopMusic(): void {
@@ -154,17 +178,11 @@ export class AudioBus {
   private tickMusic(): void {
     if (!this.ctx || !this.musicGain || !this.canPlay()) return;
     const t = this.ctx.currentTime;
-    const bass = this.theme === "boss" ? [55, 55, 65, 49] : this.theme === "shop" ? [98, 123, 110, 87] : [73, 73, 82, 65];
-    const lead = this.theme === "boss"
-      ? [220, 0, 262, 247, 220, 196, 175, 196]
-      : this.theme === "shop"
-        ? [392, 440, 494, 440, 392, 330, 349, 392]
-        : [330, 392, 440, 392, 349, 330, 294, 330];
-    const b = bass[this.step % bass.length];
-    const n = lead[this.step % lead.length];
-    this.tone(b, 0.13, "square", 0.18, this.musicGain, t);
-    if (n) this.tone(n, 0.11, "triangle", 0.12, this.musicGain, t);
-    if (this.step % 2 === 0) this.noise(0.03, 0.05, t, 1800);
+    const step = musicStep(this.theme, this.step);
+    this.tone(step.bass, 0.13, "square", 0.18, this.musicGain, t);
+    if (step.lead) this.tone(step.lead, 0.11, this.theme === "stage4" || this.theme === "endless" ? "sawtooth" : "triangle", 0.12, this.musicGain, t);
+    if (step.drum) this.noise(0.04, 0.07, t, 180, this.musicGain);
+    if (step.hat) this.noise(0.025, 0.04, t, 2400, this.musicGain);
     this.step++;
   }
 
@@ -195,8 +213,10 @@ export class AudioBus {
     osc.stop(when + dur + 0.02);
   }
 
-  private noise(dur: number, gain: number, when?: number, hp = 400): void {
-    if (!this.ctx || !this.sfxGain || !this.canPlay()) return;
+  private noise(dur: number, gain: number, when?: number, hp = 400, dest?: GainNode): void {
+    if (!this.ctx || !this.canPlay()) return;
+    const target = dest ?? this.sfxGain;
+    if (!target) return;
     const t = when ?? this.ctx.currentTime;
     const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -211,7 +231,7 @@ export class AudioBus {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.sfxGain);
+    g.connect(target);
     this.track(src);
     src.start(t);
     src.stop(t + dur + 0.02);

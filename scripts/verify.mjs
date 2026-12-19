@@ -104,6 +104,7 @@ await desktop.waitForTimeout(150);
 await desktop.evaluate(() => {
   window.__GS.giveScrap(80);
   window.__GS.clearStage();
+  window.__GS.finishClear();
 });
 await desktop.waitForTimeout(300);
 state = await desktop.evaluate(() => window.__GS.getState());

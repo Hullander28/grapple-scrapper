@@ -114,12 +114,12 @@ if (state.save.unlockedStage !== 1 || state.save.bestScore !== 0) {
 }
 await desktop.screenshot({ path: `${out}/desktop-title.png` });
 
-await clickCanvas(desktop, 640, 458);
+await clickCanvas(desktop, 640, 404);
 await desktop.waitForTimeout(120);
 state = await desktop.evaluate(() => window.__GS.getState());
 if (state.screen !== "select") throw new Error(`stage select did not open: ${state.screen}`);
 await desktop.screenshot({ path: `${out}/desktop-select.png` });
-await clickCanvas(desktop, 680, 420);
+await clickCanvas(desktop, 485, 420);
 await desktop.waitForTimeout(80);
 state = await desktop.evaluate(() => window.__GS.getState());
 if (state.screen === "play" && state.stage === 2) {
@@ -130,6 +130,7 @@ await desktop.evaluate(() => {
   window.__GS.startStage(1);
   window.__GS.giveScrap(40);
   window.__GS.clearStage();
+  window.__GS.finishClear();
   window.__GS.buy(2);
 });
 await desktop.waitForTimeout(80);
@@ -305,7 +306,7 @@ await portrait.evaluate(() => {
   window.__GS.resetSave();
 });
 await touchHidden(portrait, "portrait title");
-await clickCanvas(portrait, 640, 458);
+await clickCanvas(portrait, 640, 404);
 await portrait.waitForTimeout(120);
 state = await portrait.evaluate(() => window.__GS.getState());
 if (state.screen !== "select") throw new Error(`portrait stage select failed: ${state.screen}`);

@@ -48,6 +48,9 @@ describe("saved progress", () => {
     expect(canSelectStage(save, 2)).toBe(false);
     markStageBeaten(save, 1);
     expect(canSelectStage(save, 2)).toBe(true);
+    expect(canSelectStage(save, 4)).toBe(false);
+    markStageBeaten(save, 3);
+    expect(canSelectStage(save, 4)).toBe(true);
     const reset = resetProgress({ ...save, muted: true });
     expect(reset.unlockedStage).toBe(1);
     expect(reset.scrap).toBe(0);

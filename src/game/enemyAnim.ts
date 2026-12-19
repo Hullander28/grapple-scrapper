@@ -1,4 +1,4 @@
-export type MechKind = "scout" | "riot" | "hover";
+export type MechKind = "scout" | "riot" | "hover" | "flame" | "furnace";
 
 export interface MechAnim {
   walk: number;

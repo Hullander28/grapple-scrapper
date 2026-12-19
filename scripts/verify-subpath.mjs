@@ -105,6 +105,7 @@ await page.keyboard.up("ArrowUp");
 await page.evaluate(() => {
   window.__GS.giveScrap(40);
   window.__GS.clearStage();
+  window.__GS.finishClear();
 });
 await page.waitForTimeout(300);
 state = await page.evaluate(() => window.__GS.getState());
@@ -117,8 +118,9 @@ const assetCheck = await page.evaluate(async () => {
     "hero_run_0.png", "hero_run_1.png", "hero_run_2.png", "hero_run_3.png", "hero_run_4.png", "hero_run_5.png",
     "hero_crouch.png", "hero_crouch_fire.png",
     "mech_scout.png", "mech_riot.png", "mech_riot_open.png", "mech_hover.png", "mech_boss.png",
+    "mech_flame.png", "mech_furnace.png",
     "riot_shield.png", "girder.png", "hook.png", "claw.png", "bolt.png", "burst.png",
-    "sky.jpg", "shop.jpg",
+    "sky.jpg", "foundry.jpg", "shop.jpg",
   ];
   const results = [];
   for (const name of names) {

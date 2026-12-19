@@ -1,3 +1,5 @@
+import { betterRank, type StageRank } from "./ranks";
+
 export type UpgradeId =
   | "tether"
   | "reel"
@@ -17,9 +19,15 @@ export interface SaveData {
   bestScore: number;
   score: number;
   beatenStages: number[];
+  stageRanks: Record<string, StageRank>;
+  endlessBestWave: number;
+  endlessBestScore: number;
+  musicVolume: number;
+  sfxVolume: number;
 }
 
 const KEY = "grapple-scrapper-save-v1";
+const STAGE_IDS = [1, 2, 3, 4];
 
 export const UPGRADE_COSTS: Record<UpgradeId, number> = {
   tether: 18,
@@ -49,26 +57,48 @@ export function defaultSave(): SaveData {
     bestScore: 0,
     score: 0,
     beatenStages: [],
+    stageRanks: {},
+    endlessBestWave: 0,
+    endlessBestScore: 0,
+    musicVolume: 0.8,
+    sfxVolume: 1,
   };
+}
+
+function clampVolume(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || Number.isNaN(value)) return fallback;
+  return Math.max(0, Math.min(1, value));
 }
 
 export function sanitizeSave(parsed: Partial<SaveData> | null | undefined): SaveData {
   const base = defaultSave();
   if (!parsed) return base;
   const beaten = Array.isArray(parsed.beatenStages)
-    ? [...new Set(parsed.beatenStages.filter((id) => id === 1 || id === 2 || id === 3))].sort()
+    ? [...new Set(parsed.beatenStages.filter((id) => STAGE_IDS.includes(id)))].sort()
     : [];
   const score = Math.max(0, Math.floor(parsed.score ?? 0));
+  const ranks: Record<string, StageRank> = {};
+  if (parsed.stageRanks && typeof parsed.stageRanks === "object") {
+    for (const id of STAGE_IDS) {
+      const rank = parsed.stageRanks[String(id)];
+      if (rank === "S" || rank === "A" || rank === "B" || rank === "C") ranks[String(id)] = rank;
+    }
+  }
   return {
     ...base,
     ...parsed,
     upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
-    unlockedStage: Math.max(1, Math.min(3, parsed.unlockedStage ?? 1)),
+    unlockedStage: Math.max(1, Math.min(4, parsed.unlockedStage ?? 1)),
     scrap: Math.max(0, Math.floor(parsed.scrap ?? 0)),
     score,
     bestScore: Math.max(score, Math.max(0, Math.floor(parsed.bestScore ?? 0))),
     beatenStages: beaten,
-    cleared: Boolean(parsed.cleared) || beaten.includes(3),
+    stageRanks: ranks,
+    endlessBestWave: Math.max(0, Math.floor(parsed.endlessBestWave ?? 0)),
+    endlessBestScore: Math.max(0, Math.floor(parsed.endlessBestScore ?? 0)),
+    musicVolume: clampVolume(parsed.musicVolume, base.musicVolume),
+    sfxVolume: clampVolume(parsed.sfxVolume, base.sfxVolume),
+    cleared: Boolean(parsed.cleared) || beaten.includes(4),
   };
 }
 
@@ -96,19 +126,30 @@ export function addScore(save: SaveData, amount: number): void {
 export function markStageBeaten(save: SaveData, stageId: number): void {
   if (!save.beatenStages.includes(stageId)) save.beatenStages.push(stageId);
   save.beatenStages.sort();
-  save.unlockedStage = Math.max(save.unlockedStage, Math.min(3, stageId + 1));
-  if (stageId >= 3) save.cleared = true;
+  save.unlockedStage = Math.max(save.unlockedStage, Math.min(4, stageId + 1));
+  if (stageId >= 4) save.cleared = true;
   save.bestScore = Math.max(save.bestScore, save.score);
 }
 
+export function recordStageRank(save: SaveData, stageId: number, rank: StageRank): void {
+  save.stageRanks[String(stageId)] = betterRank(save.stageRanks[String(stageId)], rank);
+}
+
+export function recordEndless(save: SaveData, wave: number, score: number): void {
+  save.endlessBestWave = Math.max(save.endlessBestWave, wave);
+  save.endlessBestScore = Math.max(save.endlessBestScore, score);
+}
+
 export function canSelectStage(save: SaveData, stageId: number): boolean {
-  return stageId >= 1 && stageId <= 3 && stageId <= save.unlockedStage;
+  return stageId >= 1 && stageId <= 4 && stageId <= save.unlockedStage;
 }
 
 export function resetProgress(save: SaveData): SaveData {
   const next = defaultSave();
   next.muted = save.muted;
   next.touchControls = save.touchControls;
+  next.musicVolume = save.musicVolume;
+  next.sfxVolume = save.sfxVolume;
   return next;
 }
 
