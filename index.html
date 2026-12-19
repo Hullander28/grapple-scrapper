@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1b8fe0" />
+    <title>Grapple Scrapper — Hullander Games</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" width="1280" height="720" aria-label="Grapple Scrapper"></canvas>
+      <div id="touch" hidden>
+        <div id="stick" class="stick" aria-label="Move and aim">
+          <div id="knob" class="knob"></div>
+        </div>
+        <div class="actions">
+          <button id="btn-grapple" class="btn grapple" type="button">GRAPPLE</button>
+          <button id="btn-fire" class="btn fire" type="button">FIRE</button>
+          <button id="btn-pause" class="btn pause" type="button">II</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

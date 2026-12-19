@@ -1,0 +1,19 @@
+import { Game } from "./game/Game";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game");
+const touch = document.querySelector<HTMLElement>("#touch");
+if (!canvas || !touch) throw new Error("Missing game root");
+
+const game = new Game(canvas, touch);
+void game.start().catch((err: unknown) => {
+  const message = err instanceof Error ? err.message : "Failed to start";
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#123";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#fff";
+    ctx.font = "24px sans-serif";
+    ctx.fillText(message, 40, 80);
+  }
+  console.error(err);
+});
