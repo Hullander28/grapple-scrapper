@@ -46,6 +46,7 @@ describe("responsive layout", () => {
     expect(gameplayTouchVisible("title", true, false)).toBe(false);
     expect(gameplayTouchVisible("pause", true, false)).toBe(false);
     expect(gameplayTouchVisible("shop", true, false)).toBe(false);
+    expect(gameplayTouchVisible("select", true, false)).toBe(false);
     expect(gameplayTouchVisible("gameover", true, false)).toBe(false);
     expect(gameplayTouchVisible("victory", true, false)).toBe(false);
     expect(gameplayTouchVisible("play", true, false)).toBe(true);

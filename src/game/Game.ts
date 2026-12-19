@@ -1,6 +1,7 @@
 import { loadAssets, type GameAssets } from "./assets";
 import { AudioBus } from "./audio";
 import { ControlsUi } from "./controlsUi";
+import { checkpointReached, respawnAtCheckpoint } from "./checkpoint";
 import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
 import { gameplayTouchVisible } from "./layout";
 import {
@@ -52,15 +53,32 @@ import {
   type JumpMemory,
 } from "./jump";
 import {
+  addScore,
+  canSelectStage,
+  hasProgress,
   loadSave,
+  markStageBeaten,
   maxHealth,
   reelSpeed,
+  resetProgress,
   tetherRange,
   UPGRADE_COSTS,
   writeSave,
   type SaveData,
   type UpgradeId,
 } from "./save";
+import {
+  BARREL_DAMAGE,
+  BARREL_SCRAP,
+  barrelBlastHits,
+  flingBarrel,
+  KICK_DAMAGE,
+  KICK_WINDOW,
+  kickKnockback,
+  nearestMagnetBolt,
+  pullBolt,
+  swingKickReady,
+} from "./tricks";
 
 const VIEW_W = 1280;
 const VIEW_H = 720;
@@ -157,6 +175,18 @@ interface Boss {
   slamWarn: number;
 }
 
+interface Barrel {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+  held: boolean;
+  flung: boolean;
+  alive: boolean;
+}
+
 interface Crusher {
   x: number;
   y: number;
@@ -197,9 +227,15 @@ export class Game {
   private flashCanvas = document.createElement("canvas");
   private floaters: Floater[] = [];
   private crushers: Crusher[] = [];
-  private pickups: { x: number; y: number; taken: boolean; secret?: boolean }[] = [];
+  private pickups: { x: number; y: number; taken: boolean; secret?: boolean; pulling?: boolean }[] = [];
+  private barrels: Barrel[] = [];
   private checkpointsHit = new Set<number>();
   private checkpoint = { x: 90, y: 560 };
+  private checkpointPop = 0;
+  private kickTimer = 0;
+  private kickFlash = 0;
+  private resetArmed = false;
+  private holdingBarrel = -1;
   private boss: Boss | null = null;
   private camera = { x: 0, y: 0 };
   private shake = 0;
@@ -307,7 +343,7 @@ export class Game {
 
   private resumeAudioIfAllowed(): void {
     if (document.hidden || this.save.muted) return;
-    if (this.screen === "pause" || this.screen === "title" || this.screen === "controls" || this.screen === "gameover" || this.screen === "victory") {
+    if (this.screen === "pause" || this.screen === "title" || this.screen === "select" || this.screen === "shop" || this.screen === "controls" || this.screen === "gameover" || this.screen === "victory") {
       this.audio.setHeld(true);
       return;
     }
@@ -333,8 +369,14 @@ export class Game {
       else if (y > 488 && y < 544) this.openControls("title");
       else if (y > 546 && y < 602) this.toggleMute();
     } else if (this.screen === "select") {
-      const stage = Math.floor((x - 180) / 320) + 1;
-      if (stage >= 1 && stage <= 3 && stage <= this.save.unlockedStage) this.startStage(stage);
+      if (y > 600 && y < 656 && x > 440 && x < 840) {
+        this.confirmReset();
+        return;
+      }
+      if (y > 320 && y < 520) {
+        const stage = Math.floor((x - 180) / 320) + 1;
+        if (canSelectStage(this.save, stage)) this.startStage(stage);
+      }
     } else if (this.screen === "shop") {
       if (y > 620) this.leaveShop();
       else {
@@ -383,6 +425,18 @@ export class Game {
     this.startStage(Math.min(this.save.unlockedStage, 3));
   }
 
+  private confirmReset(): void {
+    if (!this.resetArmed) {
+      this.resetArmed = true;
+      this.audio.ui();
+      return;
+    }
+    this.save = resetProgress(this.save);
+    writeSave(this.save);
+    this.resetArmed = false;
+    this.audio.ui();
+  }
+
   private openControls(from: "title" | "pause"): void {
     this.controlsFrom = from;
     this.screen = "controls";
@@ -426,6 +480,11 @@ export class Game {
     this.checkpointsHit = new Set();
     this.enemies = stage.enemies.map((e) => this.spawnEnemy(e.kind, e.x, e.y));
     this.pickups = stage.pickups.map((p) => ({ ...p, taken: false }));
+    this.barrels = stage.barrels.map((b) => ({ x: b.x, y: b.y - 36, w: 28, h: 36, vx: 0, vy: 0, held: false, flung: false, alive: true }));
+    this.holdingBarrel = -1;
+    this.kickTimer = 0;
+    this.kickFlash = 0;
+    this.checkpointPop = 0;
     this.crushers = stage.hazards
       .filter((h) => h.kind === "crusher")
       .map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h, baseY: h.y, travel: h.travel ?? 140, t: Math.random() * 4 }));
@@ -481,6 +540,11 @@ export class Game {
         anchors.push({ id: `enemy-${enemy.homeX}`, x: enemy.x + enemy.w * 0.2, y: enemy.y + enemy.h * 0.45, kind: "enemy" });
       }
     }
+    for (const barrel of this.barrels) {
+      if (barrel.alive && !barrel.held) {
+        anchors.push({ id: `barrel-${barrel.x}`, x: barrel.x + barrel.w / 2, y: barrel.y + 8, kind: "barrel" });
+      }
+    }
     if (this.boss?.alive && this.boss.plates > 0) {
       for (let i = 0; i < this.boss.plates; i++) {
         anchors.push({
@@ -519,9 +583,13 @@ export class Game {
       if (input.right && this.menuIndex < 2) this.menuIndex++;
       if (input.confirmPressed) {
         const id = this.menuIndex + 1;
-        if (id <= this.save.unlockedStage) this.startStage(id);
+        if (canSelectStage(this.save, id)) this.startStage(id);
       }
-      if (input.pausePressed) this.goTitle();
+      if (input.firePressed) this.confirmReset();
+      if (input.pausePressed) {
+        this.resetArmed = false;
+        this.goTitle();
+      }
       return;
     }
     if (this.screen === "pause") {
@@ -568,6 +636,9 @@ export class Game {
     this.prevFeet = p.y + p.h;
     this.hintTimer = Math.max(0, this.hintTimer - dt);
     this.latchGrace = Math.max(0, this.latchGrace - dt);
+    this.checkpointPop = Math.max(0, this.checkpointPop - dt);
+    this.kickTimer = Math.max(0, this.kickTimer - dt);
+    this.kickFlash = Math.max(0, this.kickFlash - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.fireFlash = Math.max(0, p.fireFlash - dt);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
@@ -597,6 +668,9 @@ export class Game {
     else this.updateFreeMove(input, dt);
 
     if (input.firePressed) this.tryFire();
+    this.updateKick();
+    this.updateBarrels(dt);
+    this.updateMagnet(dt);
     this.updateRun(dt);
 
     this.updateEnemies(dt);
@@ -639,6 +713,7 @@ export class Game {
     }
     this.grappleMode = "flying";
     this.audio.magnetFire();
+    this.beginMagnet(origin);
   }
 
   private updateClaw(dt: number): void {
@@ -654,6 +729,7 @@ export class Game {
       }
       this.claw.x += (dx / dist) * speed * dt;
       this.claw.y += (dy / dist) * speed * dt;
+      this.beginMagnet({ x: this.claw.x, y: this.claw.y });
       if (!this.input.state.grapple) this.grappleMode = "retract";
     } else {
       const p = this.player;
@@ -692,6 +768,10 @@ export class Game {
     }
     if (this.latch.kind === "plate") {
       this.ripPlate();
+      return;
+    }
+    if (this.latch.kind === "barrel") {
+      this.grabBarrel(this.latch);
       return;
     }
 
@@ -755,6 +835,8 @@ export class Game {
   private releaseGrapple(launch: boolean): void {
     const p = this.player;
     if (launch && this.grappleMode === "swing") {
+      const speed = Math.hypot(p.vx, p.vy);
+      if (swingKickReady(speed, 0)) this.kickTimer = KICK_WINDOW;
       const launched = launchFromSwing({
         x: p.x,
         y: p.y,
@@ -976,6 +1058,136 @@ export class Game {
     if (moving && this.runFrame !== previous && isPlantFrame(this.runFrame)) this.footDust();
   }
 
+  private award(amount: number): void {
+    addScore(this.save, amount);
+    writeSave(this.save);
+  }
+
+  private beginMagnet(origin: { x: number; y: number }): void {
+    const index = nearestMagnetBolt(origin, this.pickups.map((item) => item.pulling ? { ...item, taken: true } : item));
+    if (index < 0) return;
+    this.pickups[index].pulling = true;
+    this.sparks(this.pickups[index].x, this.pickups[index].y, "#7af6ff", 8, 160);
+  }
+
+  private updateMagnet(dt: number): void {
+    const p = this.player;
+    const target = { x: p.x + p.w / 2, y: p.y + p.h * 0.45 };
+    for (const item of this.pickups) {
+      if (item.taken || !item.pulling) continue;
+      const next = pullBolt(item, target, dt);
+      item.x = next.x;
+      item.y = next.y;
+      if (Math.random() < 0.6) this.sparks(item.x, item.y, "#7af6ff", 1, 40);
+      if (next.arrived) item.pulling = false;
+    }
+  }
+
+  private grabBarrel(anchor: GrappleAnchor): void {
+    const index = this.barrels.findIndex((barrel) => barrel.alive && !barrel.held && Math.abs(barrel.x + barrel.w / 2 - anchor.x) < 28);
+    if (index >= 0) {
+      this.holdingBarrel = index;
+      this.barrels[index].held = true;
+      this.barrels[index].flung = false;
+      this.claw.x = anchor.x;
+      this.claw.y = anchor.y;
+      this.player.invuln = Math.max(this.player.invuln, 0.3);
+      this.audio.magnetLatch();
+      this.sparks(anchor.x, anchor.y, "#ffbf2e", 10, 180);
+    }
+    this.grappleMode = "retract";
+    this.latch = null;
+  }
+
+  private flingHeldBarrel(): void {
+    const barrel = this.barrels[this.holdingBarrel];
+    if (!barrel) return;
+    const flung = flingBarrel(this.player.facing);
+    barrel.held = false;
+    barrel.flung = true;
+    barrel.vx = flung.vx;
+    barrel.vy = flung.vy;
+    barrel.x = this.player.x + this.player.w / 2;
+    barrel.y = this.player.y + 10;
+    this.holdingBarrel = -1;
+    this.grappleMode = "idle";
+    this.latch = null;
+    this.audio.armorRip();
+    this.shake = 5;
+  }
+
+  private updateBarrels(dt: number): void {
+    const held = this.barrels[this.holdingBarrel];
+    if (held?.alive) {
+      held.x = this.player.x + this.player.w / 2 - held.w / 2 + this.player.facing * 16;
+      held.y = this.player.y - 8;
+    }
+    for (const barrel of this.barrels) {
+      if (!barrel.alive || barrel.held) continue;
+      if (!barrel.flung) continue;
+      barrel.vy += 1800 * dt;
+      barrel.x += barrel.vx * dt;
+      barrel.y += barrel.vy * dt;
+      const hitEnemy = this.enemies.some((enemy) => enemy.alive && overlaps(barrel, enemy));
+      const grounded = this.groundBelow(barrel.x + barrel.w / 2, barrel.y + barrel.h) != null && barrel.vy >= 0 && barrel.y + barrel.h >= (this.groundBelow(barrel.x + barrel.w / 2, barrel.y + barrel.h) ?? 9999) - 4;
+      if (hitEnemy || grounded || barrel.y > this.stage.height) this.explodeBarrel(barrel);
+    }
+  }
+
+  private explodeBarrel(barrel: Barrel): void {
+    if (!barrel.alive) return;
+    barrel.alive = false;
+    barrel.held = false;
+    if (this.holdingBarrel >= 0 && this.barrels[this.holdingBarrel] === barrel) this.holdingBarrel = -1;
+    this.audio.explosion();
+    this.shake = 14;
+    this.sparks(barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, "#ffffff", 16, 280);
+    this.sparks(barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, "#ff7a1a", 14, 240);
+    this.debris.push(...scrapDebris(barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, 8));
+    this.floaters.push({ x: barrel.x - 10, y: barrel.y - 16, life: 0.4, kind: "burst", vx: 0, vy: 0, rot: 0 });
+    for (const enemy of this.enemies) {
+      if (!enemy.alive || !barrelBlastHits({ x: barrel.x + barrel.w / 2, y: barrel.y + barrel.h / 2 }, enemy)) continue;
+      enemy.hp -= BARREL_DAMAGE;
+      enemy.flash = 0.16;
+      enemy.shielded = false;
+      if (enemy.hp <= 0) this.killEnemy(enemy);
+    }
+    if (this.boss?.alive && barrelBlastHits({ x: barrel.x + barrel.w / 2, y: barrel.y + barrel.h / 2 }, this.boss) && this.boss.plates <= 0) {
+      this.boss.hp -= BARREL_DAMAGE;
+      this.boss.flash = 0.16;
+      if (this.boss.hp <= 0) this.killBoss();
+    }
+    this.award(BARREL_SCRAP);
+  }
+
+  private updateKick(): void {
+    const p = this.player;
+    const swinging = this.grappleMode === "swing" || this.grappleMode === "pull";
+    if (swinging && swingKickReady(Math.hypot(p.vx, p.vy), 0)) this.kickTimer = Math.max(this.kickTimer, 0.08);
+  }
+
+  private kickActive(): boolean {
+    const p = this.player;
+    if (!p) return false;
+    return swingKickReady(Math.hypot(p.vx, p.vy), this.kickTimer);
+  }
+
+  private swingKick(enemy: Enemy): void {
+    if (!enemy.alive) return;
+    const knock = kickKnockback(this.player.facing);
+    enemy.hp -= KICK_DAMAGE;
+    enemy.flash = 0.16;
+    enemy.x += this.player.facing * 28;
+    enemy.vx = knock.vx;
+    this.player.invuln = Math.max(this.player.invuln, 0.45);
+    this.kickFlash = 0.4;
+    this.shake = Math.max(this.shake, 8);
+    this.sparks(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, "#ffe27a", 12, 240);
+    this.award(2);
+    this.audio.hurt();
+    if (enemy.hp <= 0) this.killEnemy(enemy);
+  }
+
   private sparks(x: number, y: number, color: string, count: number, speed: number): void {
     this.particles.push(...sparkBurst(x, y, color, count, speed));
   }
@@ -1029,6 +1241,10 @@ export class Game {
 
   private tryFire(): void {
     const p = this.player;
+    if (this.holdingBarrel >= 0) {
+      this.flingHeldBarrel();
+      return;
+    }
     if (p.holdingScrap) {
       this.flingScrap();
       return;
@@ -1122,7 +1338,11 @@ export class Game {
         });
         e.recoil = 0.16;
       }
-      if (overlaps(this.playerRect(), e)) this.hurt(1);
+      if (overlaps(this.playerRect(), e)) {
+        if (this.kickActive()) {
+          if (e.flash <= 0) this.swingKick(e);
+        } else this.hurt(1);
+      }
     }
   }
 
@@ -1213,6 +1433,11 @@ export class Game {
           this.debris.push(...scrapDebris(s.x, s.y, 3));
           if (e.hp <= 0) this.killEnemy(e);
         }
+        for (const barrel of this.barrels) {
+          if (!barrel.alive || barrel.held || !overlaps(rect, barrel)) continue;
+          s.life = 0;
+          this.explodeBarrel(barrel);
+        }
         if (this.boss?.alive && overlaps(rect, this.boss)) {
           if (this.boss.plates > 0 && !s.heavy) {
             this.boss.flash = 0.1;
@@ -1256,8 +1481,7 @@ export class Game {
     this.sparks(this.boss.x + 80, this.boss.y + 90, "#ffffff", 18, 280);
     this.debris.push(...scrapDebris(this.boss.x + 80, this.boss.y + 90, 10));
     this.floaters.push({ x: this.boss.x + 20, y: this.boss.y + 40, life: 0.7, kind: "burst", vx: 0, vy: 0, rot: 0 });
-    this.save.scrap += 20;
-    writeSave(this.save);
+    this.award(20);
   }
 
   private updateCrushers(dt: number): void {
@@ -1274,8 +1498,7 @@ export class Game {
       if (item.taken) continue;
       if (Math.hypot(item.x - (p.x + p.w / 2), item.y - (p.y + p.h / 2)) < 36) {
         item.taken = true;
-        this.save.scrap += item.secret ? 4 : 1;
-        writeSave(this.save);
+        this.award(item.secret ? 4 : 1);
         this.audio.pickup();
         this.floaters.push({ x: item.x, y: item.y, life: 0.35, kind: "bolt", vx: 0, vy: -40, rot: 0 });
       }
@@ -1285,10 +1508,13 @@ export class Game {
   private updateCheckpoints(): void {
     this.stage.checkpoints.forEach((cp, i) => {
       if (this.checkpointsHit.has(i)) return;
-      if (Math.abs(this.player.x - cp.x) < 40 && Math.abs(this.player.y + this.player.h - cp.y) < 80) {
+      if (checkpointReached(this.player.x, this.player.y + this.player.h, cp)) {
         this.checkpointsHit.add(i);
-        this.checkpoint = { x: cp.x, y: cp.y - this.player.h };
+        this.checkpoint = { x: cp.x, y: cp.y };
+        this.checkpointPop = 1.2;
         this.audio.checkpoint();
+        this.sparks(cp.x + 4, cp.y - 58, "#7dffb3", 12, 180);
+        this.sparks(cp.x + 4, cp.y - 58, "#7af6ff", 10, 160);
       }
     });
   }
@@ -1310,23 +1536,27 @@ export class Game {
   }
 
   private respawn(): void {
-    const hp = maxHealth(this.save);
     const checkpoint = { ...this.checkpoint };
     const hit = new Set(this.checkpointsHit);
+    const activated = hit.size > 0;
     this.startStage(this.stage.id);
     this.checkpoint = checkpoint;
     this.checkpointsHit = hit;
-    this.player.x = checkpoint.x;
-    this.player.y = checkpoint.y;
-    this.player.hp = hp;
+    if (activated) {
+      const pose = respawnAtCheckpoint(checkpoint, STAND_H, maxHealth(this.save));
+      this.player.x = pose.x;
+      this.player.y = pose.y;
+      this.player.hp = pose.hp;
+      this.player.invuln = pose.invuln;
+    } else {
+      this.player.hp = maxHealth(this.save);
+      this.player.invuln = 1.4;
+    }
   }
 
   private clearStage(): void {
-    const next = Math.min(3, this.stage.id + 1);
-    this.save.unlockedStage = Math.max(this.save.unlockedStage, next);
-    this.save.scrap += 12;
-    if (this.stage.id >= 3) this.save.cleared = true;
-    writeSave(this.save);
+    markStageBeaten(this.save, this.stage.id);
+    this.award(12);
     this.shopFromStage = this.stage.id;
     this.healthAtShop = this.player.hp;
     this.shopIndex = 0;
@@ -1449,7 +1679,8 @@ export class Game {
     this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
 
     if (this.screen === "title" || this.screen === "controls") {
-      this.menuButton(VIEW_W / 2, 400, "START RUN");
+      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 252, 20, "#ffe27a");
+      this.menuButton(VIEW_W / 2, 400, hasProgress(this.save) ? "CONTINUE" : "PLAY");
       this.menuButton(VIEW_W / 2, 458, "STAGE SELECT");
       this.menuButton(VIEW_W / 2, 516, "CONTROLS");
       this.menuButton(VIEW_W / 2, 574, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
@@ -1468,20 +1699,24 @@ export class Game {
         "#e8f7ff",
       );
     } else {
-      this.outlined("STAGE SELECT", VIEW_W / 2, 280, 36, "#ffffff");
+      this.outlined("STAGE SELECT", VIEW_W / 2, 268, 36, "#ffffff");
+      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 304, 18, "#ffe27a");
       STAGES.forEach((stage, i) => {
         const x = 220 + i * 320;
-        const locked = stage.id > this.save.unlockedStage;
+        const locked = !canSelectStage(this.save, stage.id);
+        const beaten = this.save.beatenStages.includes(stage.id);
         ctx.fillStyle = locked ? "rgba(20,32,51,0.72)" : "rgba(16,40,68,0.82)";
         ctx.strokeStyle = i === this.menuIndex ? "#ffe27a" : "#142033";
         ctx.lineWidth = 6;
         this.roundRect(x, 330, 280, 180, 18);
         ctx.fill();
         ctx.stroke();
-        this.outlined(locked ? "LOCKED" : `STAGE ${stage.id}`, x + 140, 400, 28, locked ? "#9fb0c3" : "#ffe27a");
-        this.outlined(locked ? "???" : stage.name, x + 140, 450, 18, "#ffffff");
+        this.outlined(locked ? "LOCKED" : beaten ? "BEATEN" : `STAGE ${stage.id}`, x + 140, 392, 26, locked ? "#9fb0c3" : "#ffe27a");
+        this.outlined(locked ? "???" : stage.name, x + 140, 436, 18, "#ffffff");
+        this.outlined(locked ? "CLEAR THE PREVIOUS STAGE" : beaten ? "REPLAY WITH SAVED GEAR" : "READY", x + 140, 474, 14, "#d7f7ff");
       });
-      this.outlined("LEFT / RIGHT TO CHOOSE    ENTER TO DEPLOY    ESC BACK", VIEW_W / 2, 580, 18, "#ffffff");
+      this.menuButton(VIEW_W / 2, 628, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE");
+      this.outlined(this.resetArmed ? "FIRE OR TAP AGAIN TO WIPE PROGRESS" : "LEFT / RIGHT TO CHOOSE    ENTER TO DEPLOY    ESC BACK", VIEW_W / 2, 680, 16, "#ffffff");
     }
   }
 
@@ -1506,18 +1741,24 @@ export class Game {
       this.drawGirder(c.x, c.y, c.w, c.h);
     }
 
-    for (const cp of this.stage.checkpoints) {
-      ctx.fillStyle = "#142033";
-      ctx.fillRect(cp.x, cp.y - 54, 8, 54);
-      ctx.fillStyle = "#3ce7ff";
-      ctx.beginPath();
-      ctx.arc(cp.x + 4, cp.y - 58, 10, 0, Math.PI * 2);
-      ctx.fill();
+    this.stage.checkpoints.forEach((cp, i) => this.drawCheckpoint(cp.x, cp.y, this.checkpointsHit.has(i)));
+    for (const barrel of this.barrels) {
+      if (barrel.alive) this.drawBarrel(barrel);
     }
 
     for (const item of this.pickups) {
       if (item.taken) continue;
       const bob = Math.sin(this.time * 5 + item.x) * 4;
+      if (item.pulling && this.player) {
+        ctx.save();
+        ctx.strokeStyle = "#7af6ff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(item.x, item.y);
+        ctx.lineTo(this.player.x + this.player.w / 2, this.player.y + this.player.h * 0.45);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.drawImage(this.assets.bolt, item.x - 14, item.y - 18 + bob, 28, 34);
     }
 
@@ -1580,6 +1821,13 @@ export class Game {
     }
 
     ctx.restore();
+
+    if (this.checkpointPop > 0 && this.screen === "play") {
+      this.outlined("CHECKPOINT!", VIEW_W / 2, 120, 32, "#7dffb3");
+    }
+    if (this.kickFlash > 0 && this.screen === "play") {
+      this.outlined("SWING KICK!", VIEW_W / 2, 156, 28, "#ffe27a");
+    }
 
     if (this.hintTimer > 0 && this.screen === "play") {
       this.outlined(
@@ -1648,6 +1896,53 @@ export class Game {
     this.drawSprite(img, dx, dy, dw, drawH, p.facing < 0, p.hurtFlash > 0);
     if (pose === "run" && p.fireFlash > 0.04) this.drawRunMuzzle(dx, dy, dw, drawH, p.facing < 0);
     if (p.holdingScrap) this.ctx.drawImage(this.assets.bolt, p.x + p.w / 2 - 12, p.y - 8, 24, 30);
+    if (this.kickActive() || this.kickFlash > 0) {
+      this.ctx.save();
+      this.ctx.strokeStyle = "#ffe27a";
+      this.ctx.lineWidth = 4;
+      this.ctx.strokeRect(p.x - 6, p.y + p.h - 16, p.w + 12, 18);
+      this.ctx.restore();
+    }
+  }
+
+  private drawCheckpoint(x: number, y: number, active: boolean): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = "#142033";
+    ctx.fillRect(x, y - 62, 10, 62);
+    if (active) {
+      ctx.fillStyle = "rgba(122, 246, 255, 0.28)";
+      ctx.beginPath();
+      ctx.arc(x + 5, y - 72, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = active ? "#7dffb3" : "#8d99a8";
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(x - 10, y - 86, 30, 28, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = active ? "#7af6ff" : "#ffbf2e";
+    ctx.beginPath();
+    ctx.arc(x + 5, y - 72, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawBarrel(barrel: Barrel): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = "#d64532";
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(barrel.x, barrel.y, barrel.w, barrel.h, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffbf2e";
+    ctx.fillRect(barrel.x + 3, barrel.y + 14, barrel.w - 6, 8);
+    ctx.fillStyle = "#142033";
+    ctx.fillRect(barrel.x + 8, barrel.y + 6, 12, 4);
+    ctx.restore();
   }
 
   private drawRunMuzzle(dx: number, dy: number, dw: number, dh: number, flip: boolean): void {
@@ -1961,6 +2256,7 @@ export class Game {
     ctx.fillStyle = "rgba(8, 18, 32, 0.7)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     this.outlined("SCRAPPED!", VIEW_W / 2, 280, 64, "#ff7a1a");
+    this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 340, 24, "#ffe27a");
     this.outlined("ENTER / FIRE TO RETRY CHECKPOINT", VIEW_W / 2, 430, 24, "#ffffff");
     this.outlined("ESC FOR TITLE", VIEW_W / 2, 480, 22, "#d7f7ff");
   }
@@ -1972,6 +2268,7 @@ export class Game {
     ctx.drawImage(this.assets.heroSwing, 500, 300, 240, 280);
     this.outlined("YARD CLEARED!", VIEW_W / 2, 180, 60, "#ffe27a");
     this.outlined("THE REACTOR CORE IS SCRAP.", VIEW_W / 2, 240, 24, "#ffffff");
+    this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 280, 24, "#ffe27a");
     this.outlined("PRESS ENTER FOR TITLE", VIEW_W / 2, 640, 22, "#d7f7ff");
   }
 
@@ -2119,6 +2416,21 @@ export class Game {
         grappleHeld: this.input.state.grapple,
         upHeld: this.input.state.up,
         scrap: this.save.scrap,
+        save: {
+          unlockedStage: this.save.unlockedStage,
+          scrap: this.save.scrap,
+          score: this.save.score,
+          bestScore: this.save.bestScore,
+          beatenStages: [...this.save.beatenStages],
+          upgrades: { ...this.save.upgrades },
+        },
+        checkpoint: { ...this.checkpoint, active: this.checkpointsHit.size > 0, hits: this.checkpointsHit.size },
+        checkpointPop: this.checkpointPop,
+        barrels: this.barrels.map((barrel) => ({ ...barrel })),
+        pickups: this.pickups.map((item) => ({ ...item })),
+        kick: this.kickActive(),
+        holdingBarrel: this.holdingBarrel,
+        resetArmed: this.resetArmed,
         enemies: this.enemies.filter((e) => e.alive).length,
         enemyAnim: this.enemies.filter((e) => e.alive).map((e) => ({
           kind: e.kind,
@@ -2153,7 +2465,32 @@ export class Game {
         touchVisible: !this.touchRoot.hidden,
       }),
       setScreen: (screen: Screen) => { this.screen = screen; },
-      giveScrap: (n: number) => { this.save.scrap += n; writeSave(this.save); },
+      giveScrap: (n: number) => { this.award(n); },
+      openSelect: () => { this.screen = "select"; this.resetArmed = false; },
+      resetSave: () => { this.save = resetProgress(this.save); writeSave(this.save); },
+      confirmReset: () => this.confirmReset(),
+      activateCheckpoint: () => this.updateCheckpoints(),
+      killPlayer: () => { this.player.hp = 0; this.screen = "gameover"; },
+      respawn: () => this.respawn(),
+      magnetPull: () => {
+        if (!this.player) return;
+        this.beginMagnet({ x: this.player.x + this.player.w / 2, y: this.player.y + 24 });
+      },
+      shootBarrel: () => {
+        const barrel = this.barrels.find((item) => item.alive);
+        if (barrel) this.explodeBarrel(barrel);
+      },
+      grabBarrel: () => {
+        const barrel = this.barrels.find((item) => item.alive);
+        if (!barrel) return;
+        this.grabBarrel({ id: "barrel-debug", x: barrel.x + barrel.w / 2, y: barrel.y + 8, kind: "barrel" });
+      },
+      flingBarrel: () => this.flingHeldBarrel(),
+      forceKick: () => { this.kickTimer = 0.4; },
+      kickNearest: () => {
+        const enemy = this.enemies.find((item) => item.alive);
+        if (enemy) this.swingKick(enemy);
+      },
       clearStage: () => this.clearStage(),
       buy: (index: number) => { this.shopIndex = index; this.buySelected(); },
       hurt: () => this.hurt(1),

@@ -7,7 +7,7 @@ export interface GrappleAnchor {
   id: string;
   x: number;
   y: number;
-  kind: "hook" | "girder" | "wall" | "enemy" | "plate";
+  kind: "hook" | "girder" | "wall" | "enemy" | "plate" | "barrel";
 }
 
 export interface SwingBody {

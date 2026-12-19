@@ -66,7 +66,7 @@ export class AudioBus {
   explosion(): void { this.noise(0.22, 0.4); this.blip(90, 0.18, "sawtooth"); }
   hurt(): void { this.blip(160, 0.12, "square"); }
   pickup(): void { this.blip(880, 0.06, "triangle"); this.blip(1174, 0.08, "triangle"); }
-  checkpoint(): void { this.blip(523, 0.08, "triangle"); this.blip(659, 0.08, "triangle"); this.blip(784, 0.12, "triangle"); }
+  checkpoint(): void { this.blip(523, 0.08, "triangle"); this.blip(659, 0.08, "triangle"); this.blip(784, 0.12, "triangle"); this.blip(1046, 0.1, "triangle"); }
   ui(): void { this.blip(440, 0.05, "square"); }
   buy(): void { this.blip(587, 0.07, "triangle"); this.blip(880, 0.1, "triangle"); }
 

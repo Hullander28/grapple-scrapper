@@ -46,6 +46,7 @@ export interface StageDef {
   pickups: PickupDef[];
   hazards: HazardDef[];
   checkpoints: { x: number; y: number }[];
+  barrels: { x: number; y: number }[];
   exitX: number;
   boss?: boolean;
 }
@@ -104,7 +105,13 @@ export const STAGES: StageDef[] = [
     ],
     checkpoints: [
       { x: 1500, y: 560 },
+      { x: 2860, y: 620 },
       { x: 3460, y: 560 },
+    ],
+    barrels: [
+      { x: 900, y: 620 },
+      { x: 2140, y: 620 },
+      { x: 4080, y: 620 },
     ],
   },
   {
@@ -167,7 +174,13 @@ export const STAGES: StageDef[] = [
     ],
     checkpoints: [
       { x: 1680, y: 640 },
+      { x: 2780, y: 620 },
       { x: 3640, y: 680 },
+    ],
+    barrels: [
+      { x: 1240, y: 760 },
+      { x: 2720, y: 620 },
+      { x: 4180, y: 820 },
     ],
   },
   {
@@ -229,8 +242,13 @@ export const STAGES: StageDef[] = [
     ],
     checkpoints: [
       { x: 1320, y: 760 },
-      { x: 3400, y: 700 },
+      { x: 3000, y: 820 },
       { x: 4560, y: 860 },
+    ],
+    barrels: [
+      { x: 1340, y: 760 },
+      { x: 2920, y: 820 },
+      { x: 3920, y: 800 },
     ],
   },
 ];

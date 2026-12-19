@@ -14,6 +14,9 @@ export interface SaveData {
   muted: boolean;
   touchControls: boolean | null;
   cleared: boolean;
+  bestScore: number;
+  score: number;
+  beatenStages: number[];
 }
 
 const KEY = "grapple-scrapper-save-v1";
@@ -43,29 +46,74 @@ export function defaultSave(): SaveData {
     muted: false,
     touchControls: null,
     cleared: false,
+    bestScore: 0,
+    score: 0,
+    beatenStages: [],
   };
 }
 
-export function loadSave(): SaveData {
+export function sanitizeSave(parsed: Partial<SaveData> | null | undefined): SaveData {
+  const base = defaultSave();
+  if (!parsed) return base;
+  const beaten = Array.isArray(parsed.beatenStages)
+    ? [...new Set(parsed.beatenStages.filter((id) => id === 1 || id === 2 || id === 3))].sort()
+    : [];
+  const score = Math.max(0, Math.floor(parsed.score ?? 0));
+  return {
+    ...base,
+    ...parsed,
+    upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
+    unlockedStage: Math.max(1, Math.min(3, parsed.unlockedStage ?? 1)),
+    scrap: Math.max(0, Math.floor(parsed.scrap ?? 0)),
+    score,
+    bestScore: Math.max(score, Math.max(0, Math.floor(parsed.bestScore ?? 0))),
+    beatenStages: beaten,
+    cleared: Boolean(parsed.cleared) || beaten.includes(3),
+  };
+}
+
+export function loadSave(storage: Pick<Storage, "getItem"> = localStorage): SaveData {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = storage.getItem(KEY);
     if (!raw) return defaultSave();
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    const base = defaultSave();
-    return {
-      ...base,
-      ...parsed,
-      upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
-      unlockedStage: Math.max(1, Math.min(3, parsed.unlockedStage ?? 1)),
-      scrap: Math.max(0, parsed.scrap ?? 0),
-    };
+    return sanitizeSave(JSON.parse(raw) as Partial<SaveData>);
   } catch {
     return defaultSave();
   }
 }
 
-export function writeSave(data: SaveData): void {
-  localStorage.setItem(KEY, JSON.stringify(data));
+export function writeSave(data: SaveData, storage: Pick<Storage, "setItem"> = localStorage): void {
+  storage.setItem(KEY, JSON.stringify(sanitizeSave(data)));
+}
+
+export function addScore(save: SaveData, amount: number): void {
+  if (amount <= 0) return;
+  save.score += amount;
+  save.scrap += amount;
+  save.bestScore = Math.max(save.bestScore, save.score);
+}
+
+export function markStageBeaten(save: SaveData, stageId: number): void {
+  if (!save.beatenStages.includes(stageId)) save.beatenStages.push(stageId);
+  save.beatenStages.sort();
+  save.unlockedStage = Math.max(save.unlockedStage, Math.min(3, stageId + 1));
+  if (stageId >= 3) save.cleared = true;
+  save.bestScore = Math.max(save.bestScore, save.score);
+}
+
+export function canSelectStage(save: SaveData, stageId: number): boolean {
+  return stageId >= 1 && stageId <= 3 && stageId <= save.unlockedStage;
+}
+
+export function resetProgress(save: SaveData): SaveData {
+  const next = defaultSave();
+  next.muted = save.muted;
+  next.touchControls = save.touchControls;
+  return next;
+}
+
+export function hasProgress(save: SaveData): boolean {
+  return save.unlockedStage > 1 || save.scrap > 0 || save.score > 0 || save.beatenStages.length > 0 || Object.values(save.upgrades).some(Boolean);
 }
 
 export function maxHealth(save: SaveData): number {
