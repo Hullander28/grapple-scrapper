@@ -12,6 +12,7 @@ import {
   type ControlSettings,
   type TouchId,
 } from "./controls";
+import { applyViewFrame, placeTouchControls, viewLayout } from "./layout";
 
 const TOUCH_IDS: TouchId[] = ["stick", "jump", "grapple", "fire", "crouch", "pause"];
 
@@ -99,24 +100,21 @@ export class ControlsUi {
 
   applyLayout(settings: ControlSettings): void {
     const app = this.touchRoot.parentElement ?? document.body;
+    const canvas = document.querySelector<HTMLCanvasElement>("#game");
+    const deck = document.querySelector<HTMLElement>("#control-deck");
+    if (canvas) applyViewFrame(canvas, deck);
     const bounds = app.getBoundingClientRect();
-    const narrow = bounds.width < 720 || bounds.height < 520;
-    const bases: Record<TouchId, number> = narrow
-      ? { stick: 90, jump: 50, crouch: 48, grapple: 54, fire: 50, pause: 40 }
-      : { stick: 148, jump: 92, crouch: 84, grapple: 118, fire: 96, pause: 52 };
-    const size = settings.touch.size;
+    const layout = viewLayout(bounds.width || window.innerWidth, bounds.height || window.innerHeight);
+    const placed = placeTouchControls(settings, layout);
     this.touchRoot.style.opacity = String(settings.touch.opacity);
-    for (const id of TOUCH_IDS) {
-      const el = this.element(id);
+    for (const control of placed) {
+      const el = this.element(control.id);
       if (!el) continue;
-      const point = settings.touch.positions[id];
-      const x = settings.touch.leftHanded ? 1 - point.x : point.x;
-      const px = bases[id] * size;
       el.style.position = "absolute";
-      el.style.left = `${x * 100}%`;
-      el.style.top = `${point.y * 100}%`;
-      el.style.width = `${px}px`;
-      el.style.height = `${px}px`;
+      el.style.left = `${control.x}px`;
+      el.style.top = `${control.y}px`;
+      el.style.width = `${control.size}px`;
+      el.style.height = `${control.size}px`;
       el.style.transform = "translate(-50%, -50%)";
       el.style.right = "auto";
       el.style.bottom = "auto";

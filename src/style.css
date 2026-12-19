@@ -26,19 +26,56 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   background:
     radial-gradient(circle at 50% 20%, #4eb6f5 0%, #1b78c8 42%, #0c3d6c 100%);
 }
 
 #game {
+  position: absolute;
+  left: 0;
+  top: 0;
   width: min(100vw, calc(100vh * 16 / 9));
   height: min(100vh, calc(100vw * 9 / 16));
   display: block;
   background: #49b4f2;
   box-shadow: 0 0 0 4px #102033, 0 18px 40px rgba(0, 0, 0, 0.35);
 }
+
+#control-deck {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background:
+    linear-gradient(#2a2118, #17130f 38%, #241c14),
+    repeating-linear-gradient(90deg, #3a2c1c 0 18px, #2a2118 18px 36px);
+  border-top: 5px solid #142033;
+  box-shadow: inset 0 8px 0 rgba(255, 191, 46, 0.18);
+  z-index: 1;
+}
+
+#control-deck[hidden] {
+  display: none;
+}
+
+body[data-layout="portrait"] #app {
+  background: #17130f;
+}
+
+body[data-layout="landscape"] #game,
+body[data-layout="portrait"] #game {
+  box-shadow: none;
+}
+
+body[data-layout="landscape"] .stick {
+  background: rgba(16, 36, 58, 0.28);
+}
+
+body[data-layout="landscape"] .jump { background: rgba(125, 255, 179, 0.7); }
+body[data-layout="landscape"] .grapple { background: rgba(60, 231, 255, 0.7); }
+body[data-layout="landscape"] .fire { background: rgba(255, 191, 46, 0.72); }
+body[data-layout="landscape"] .crouch { background: rgba(255, 154, 60, 0.72); }
+body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
 
 #touch {
   position: absolute;
@@ -269,21 +306,46 @@ body {
 }
 
 @media (orientation: portrait) {
-  #app {
-    align-content: start;
-    justify-items: center;
+  #controls-ui {
+    padding-top: 2px;
   }
-  #game {
-    width: 100vw;
-    height: calc(100vw * 9 / 16);
-    margin-top: 10px;
+  .controls-panel {
+    max-height: calc(100vw * 9 / 16 - 4px);
+    padding: 6px 8px 6px;
   }
   .controls-panel h1 {
-    font-size: 28px;
+    font-size: 18px;
+    margin-bottom: 2px;
+  }
+  .controls-panel button {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .controls-tabs,
+  .controls-actions {
+    gap: 4px;
+  }
+  .controls-note,
+  .controls-body > p,
+  .size-picks {
+    display: none;
+  }
+  .controls-body {
+    margin: 4px 0 0;
+    gap: 4px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .controls-body label {
+    padding: 3px 6px;
+    gap: 2px;
+  }
+  #hand-toggle {
+    grid-column: 1 / -1;
+    width: 100%;
   }
   .btn,
   .crouch {
-    font-size: 8px;
+    font-size: 11px;
     letter-spacing: 0;
   }
 }

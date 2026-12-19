@@ -79,6 +79,8 @@ describe("pendulum swing", () => {
       x: 260, y: 150, vx: 320, vy: -40, rope: 140, anchorX: 200, anchorY: 40,
     });
     expect(launched.vx).toBeGreaterThan(300);
+    expect(launched.vx).toBeGreaterThan(320 * 1.1);
+    expect(launched.vy).toBeLessThan(-40);
   });
 
   it("mounts a ledge when reeling up beside it", () => {

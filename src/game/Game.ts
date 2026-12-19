@@ -3,6 +3,23 @@ import { AudioBus } from "./audio";
 import { ControlsUi } from "./controlsUi";
 import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
 import {
+  bossPulse,
+  bossTelegraph,
+  fireRecoil,
+  hoverPose,
+  shouldPlantDust,
+  stepWalk,
+  walkPose,
+} from "./enemyAnim";
+import {
+  decayShake,
+  hitFlashStrength,
+  scrapDebris,
+  sparkBurst,
+  stepDebris,
+  type DebrisBit,
+} from "./juice";
+import {
   advanceRunDistance,
   isPlantFrame,
   isRunMoving,
@@ -83,6 +100,8 @@ interface Enemy {
   alive: boolean;
   homeX: number;
   phase: number;
+  walk: number;
+  recoil: number;
 }
 
 interface Shot {
@@ -131,6 +150,10 @@ interface Boss {
   cooldown: number;
   phase: number;
   alive: boolean;
+  telegraph: number;
+  recoil: number;
+  slamCd: number;
+  slamWarn: number;
 }
 
 interface Crusher {
@@ -169,6 +192,8 @@ export class Game {
   private enemies: Enemy[] = [];
   private shots: Shot[] = [];
   private particles: Particle[] = [];
+  private debris: DebrisBit[] = [];
+  private flashCanvas = document.createElement("canvas");
   private floaters: Floater[] = [];
   private crushers: Crusher[] = [];
   private pickups: { x: number; y: number; taken: boolean; secret?: boolean }[] = [];
@@ -405,12 +430,13 @@ export class Game {
       .map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h, baseY: h.y, travel: h.travel ?? 140, t: Math.random() * 4 }));
     this.shots = [];
     this.particles = [];
+    this.debris = [];
     this.floaters = [];
     this.grappleMode = "idle";
     this.latch = null;
     this.hintTimer = id === 1 ? 7 : 3.5;
     this.boss = stage.boss
-      ? { x: 5480, y: 650, w: 176, h: 210, hp: 28, maxHp: 28, plates: 3, flash: 0, cooldown: 1.2, phase: 1, alive: true }
+      ? { x: 5480, y: 650, w: 176, h: 210, hp: 28, maxHp: 28, plates: 3, flash: 0, cooldown: 1.2, phase: 1, alive: true, telegraph: 0, recoil: 0, slamCd: 2.4, slamWarn: 0 }
       : null;
     this.rebuildAnchors();
     this.camera.x = 0;
@@ -436,6 +462,8 @@ export class Game {
       alive: true,
       homeX: x,
       phase: Math.random() * Math.PI * 2,
+      walk: Math.random() * Math.PI,
+      recoil: 0,
     };
   }
 
@@ -542,7 +570,7 @@ export class Game {
     p.invuln = Math.max(0, p.invuln - dt);
     p.fireFlash = Math.max(0, p.fireFlash - dt);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
-    this.shake = Math.max(0, this.shake - dt * 18);
+    this.shake = decayShake(this.shake, dt);
 
     if (input.left) p.facing = -1;
     if (input.right) p.facing = 1;
@@ -654,6 +682,8 @@ export class Game {
     this.audio.magnetLatch();
     this.latchGrace = 0.38;
     this.burst(this.latch.x, this.latch.y, "#7af6ff", 8);
+    this.sparks(this.latch.x, this.latch.y, "#ffffff", 10, 220);
+    this.sparks(this.latch.x, this.latch.y, "#7af6ff", 12, 260);
 
     if (this.latch.kind === "enemy") {
       this.ripEnemy(this.latch);
@@ -684,9 +714,11 @@ export class Game {
       this.player.invuln = Math.max(this.player.invuln, 0.45);
       this.floaters.push({ x: enemy.x, y: enemy.y + 20, life: 0.7, kind: "shield", vx: -180, vy: -220, rot: 0 });
       this.audio.armorRip();
-      this.shake = 8;
+      this.shake = 12;
       this.burst(enemy.x + 10, enemy.y + 30, "#7af6ff", 16);
       this.burst(enemy.x + 10, enemy.y + 30, "#ffbf2e", 10);
+      this.sparks(enemy.x + 16, enemy.y + 28, "#ffffff", 14, 280);
+      this.debris.push(...scrapDebris(enemy.x + 10, enemy.y + 30, 7));
       this.floaters.push({ x: enemy.x + 8, y: enemy.y - 8, life: 0.38, kind: "burst", vx: 0, vy: 0, rot: 0 });
     }
     this.grappleMode = "retract";
@@ -943,6 +975,25 @@ export class Game {
     if (moving && this.runFrame !== previous && isPlantFrame(this.runFrame)) this.footDust();
   }
 
+  private sparks(x: number, y: number, color: string, count: number, speed: number): void {
+    this.particles.push(...sparkBurst(x, y, color, count, speed));
+  }
+
+  private footDustAt(x: number, y: number, facing: number): void {
+    for (let i = 0; i < 3; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 12,
+        y: y - 2,
+        vx: -facing * (16 + Math.random() * 30),
+        vy: -16 - Math.random() * 24,
+        life: 0.2,
+        max: 0.24,
+        color: "#d9c49a",
+        size: 3 + Math.random() * 2,
+      });
+    }
+  }
+
   private footDust(): void {
     const p = this.player;
     const x = p.x + p.w / 2 - p.facing * 10;
@@ -1028,6 +1079,7 @@ export class Game {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       e.flash = Math.max(0, e.flash - dt);
+      e.recoil = fireRecoil(e.recoil, dt);
       e.cooldown -= dt;
       e.phase += dt;
       e.facing = p.x < e.x ? -1 : 1;
@@ -1037,9 +1089,15 @@ export class Game {
         e.y += Math.sin(e.phase * 2.2) * 18 * dt;
       } else {
         const speed = e.kind === "riot" ? 28 : 46;
+        const prevWalk = e.walk;
         const nextX = e.x + e.facing * speed * dt;
         const footX = nextX + (e.facing > 0 ? e.w + 2 : -2);
-        if (this.groundBelow(footX, e.y + e.h) != null) e.x = nextX;
+        const stepped = this.groundBelow(footX, e.y + e.h) != null;
+        if (stepped) {
+          e.x = nextX;
+          e.walk = stepWalk(e.walk, speed, dt);
+          if (shouldPlantDust(prevWalk, e.walk)) this.footDustAt(e.x + e.w / 2, e.y + e.h, e.facing);
+        }
         if (Math.abs(e.x - e.homeX) > 90) e.homeX = e.x;
         const ground = this.groundBelow(e.x + e.w / 2, e.y + e.h);
         if (ground != null) e.y = ground - e.h;
@@ -1061,6 +1119,7 @@ export class Game {
           damage: 1,
           life: 2.2,
         });
+        e.recoil = 0.16;
       }
       if (overlaps(this.playerRect(), e)) this.hurt(1);
     }
@@ -1080,10 +1139,35 @@ export class Game {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
     boss.flash = Math.max(0, boss.flash - dt);
+    boss.recoil = fireRecoil(boss.recoil, dt);
     boss.cooldown -= dt;
+    boss.telegraph = bossTelegraph(boss.cooldown);
+    boss.slamCd -= dt;
+    boss.slamWarn = boss.slamCd < 0.55 ? 1 - Math.max(0, boss.slamCd) / 0.55 : 0;
     boss.x = 5380 + Math.sin(this.time * 0.7) * 40;
+    if (boss.phase >= 2 && Math.random() < dt * 8) {
+      this.particles.push({
+        x: boss.x + 70 + Math.random() * 30,
+        y: boss.y + 40,
+        vx: (Math.random() - 0.5) * 30,
+        vy: -30 - Math.random() * 40,
+        life: 0.45,
+        max: 0.45,
+        color: Math.random() > 0.5 ? "#8d99a8" : "#ffbf2e",
+        size: 3 + Math.random() * 3,
+      });
+    }
+    if (boss.slamCd <= 0) {
+      boss.slamCd = boss.phase >= 2 ? 2.6 : 3.4;
+      boss.recoil = 0.22;
+      this.shake = Math.max(this.shake, 11);
+      this.sparks(boss.x + boss.w / 2, boss.y + boss.h, "#ffbf2e", 12, 200);
+      const p = this.player;
+      if (p.onGround && Math.abs(p.x - boss.x) < 220) this.hurt(1);
+    }
     if (boss.cooldown <= 0) {
       boss.cooldown = boss.phase === 1 ? 1.5 : 1.05;
+      boss.recoil = 0.18;
       const p = this.player;
       const sx = boss.x + 30;
       const sy = boss.y + 80;
@@ -1123,6 +1207,9 @@ export class Game {
           e.flash = 0.16;
           s.life = 0;
           this.audio.hurt();
+          this.shake = Math.max(this.shake, 4);
+          this.sparks(s.x, s.y, "#ffffff", 8, 200);
+          this.debris.push(...scrapDebris(s.x, s.y, 3));
           if (e.hp <= 0) this.killEnemy(e);
         }
         if (this.boss?.alive && overlaps(rect, this.boss)) {
@@ -1133,7 +1220,8 @@ export class Game {
             this.boss.hp -= s.damage;
             this.boss.flash = 0.16;
             s.life = 0;
-            this.shake = 4;
+            this.shake = 6;
+            this.sparks(s.x, s.y, "#ffffff", 8, 210);
             if (this.boss.hp <= 0) this.killBoss();
           }
         }
@@ -1148,7 +1236,9 @@ export class Game {
   private killEnemy(e: Enemy): void {
     e.alive = false;
     this.audio.explosion();
-    this.shake = 7;
+    this.shake = 12;
+    this.sparks(e.x + e.w / 2, e.y + e.h / 2, "#ffe27a", 16, 260);
+    this.debris.push(...scrapDebris(e.x + e.w / 2, e.y + e.h / 2, 8));
     this.floaters.push({ x: e.x, y: e.y, life: 0.45, kind: "burst", vx: 0, vy: 0, rot: 0 });
     const drops = e.kind === "riot" ? 5 : e.kind === "hover" ? 4 : 3;
     for (let i = 0; i < drops; i++) {
@@ -1161,7 +1251,9 @@ export class Game {
     this.boss.alive = false;
     this.boss.hp = 0;
     this.audio.explosion();
-    this.shake = 14;
+    this.shake = 16;
+    this.sparks(this.boss.x + 80, this.boss.y + 90, "#ffffff", 18, 280);
+    this.debris.push(...scrapDebris(this.boss.x + 80, this.boss.y + 90, 10));
     this.floaters.push({ x: this.boss.x + 20, y: this.boss.y + 40, life: 0.7, kind: "burst", vx: 0, vy: 0, rot: 0 });
     this.save.scrap += 20;
     writeSave(this.save);
@@ -1206,7 +1298,8 @@ export class Game {
     p.hp -= amount;
     p.invuln = 1.1;
     p.hurtFlash = 0.2;
-    this.shake = 8;
+    this.shake = 11;
+    this.sparks(p.x + p.w / 2, p.y + p.h / 2, "#ffffff", 8, 180);
     this.audio.hurt();
   }
 
@@ -1301,12 +1394,16 @@ export class Game {
       pt.vy += 280 * dt;
     }
     this.particles = this.particles.filter((pt) => pt.life > 0);
+    this.debris = stepDebris(this.debris, dt);
     for (const f of this.floaters) {
       f.life -= dt;
       f.x += f.vx * dt;
       f.y += f.vy * dt;
       f.vy += 420 * dt;
-      f.rot += dt * 6;
+      f.rot += dt * (f.kind === "shield" ? 11 : 6);
+      if (f.kind === "shield" && Math.random() < 0.45) {
+        this.sparks(f.x, f.y, Math.random() > 0.5 ? "#ffffff" : "#ffbf2e", 2, 90);
+      }
     }
     this.floaters = this.floaters.filter((f) => f.life > 0);
   }
@@ -1425,19 +1522,10 @@ export class Game {
 
     for (const e of this.enemies) {
       if (!e.alive) continue;
-      const img = e.kind === "scout" ? this.assets.scout : e.kind === "riot" ? (e.shielded ? this.assets.riot : this.assets.riotOpen) : this.assets.hover;
-      const dw = e.kind === "hover" ? 92 : e.kind === "riot" ? 96 : 78;
-      const dh = dw * (img.height / img.width);
-      this.drawSprite(img, e.x + e.w / 2 - dw / 2, e.y + e.h - dh, dw, dh, e.facing < 0, e.flash > 0);
+      this.drawEnemy(e);
     }
 
-    if (this.boss?.alive) {
-      const bossH = this.boss.w * (this.assets.boss.height / this.assets.boss.width);
-      this.drawSprite(this.assets.boss, this.boss.x, this.boss.y + this.boss.h - bossH, this.boss.w, bossH, false, this.boss.flash > 0);
-      for (let i = 0; i < this.boss.plates; i++) {
-        ctx.drawImage(this.assets.shield, this.boss.x + 16 + i * 46, this.boss.y + 62, 42, 86);
-      }
-    }
+    if (this.boss?.alive) this.drawBoss();
 
     this.drawPlayer();
     this.drawGrapple();
@@ -1462,6 +1550,18 @@ export class Game {
       if (f.kind === "burst") ctx.drawImage(this.assets.burst, -40, -48, 80, 96);
       else if (f.kind === "shield") ctx.drawImage(this.assets.shield, -24, -40, 48, 80);
       else ctx.drawImage(this.assets.bolt, -12, -14, 24, 28);
+      ctx.restore();
+    }
+
+    for (const bit of this.debris) {
+      ctx.save();
+      ctx.translate(bit.x, bit.y);
+      ctx.rotate(bit.rot);
+      ctx.fillStyle = bit.color;
+      ctx.strokeStyle = "#142033";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-bit.w / 2, -bit.h / 2, bit.w, bit.h);
+      ctx.strokeRect(-bit.w / 2, -bit.h / 2, bit.w, bit.h);
       ctx.restore();
     }
 
@@ -1569,6 +1669,139 @@ export class Game {
     ctx.restore();
   }
 
+  private drawEnemy(e: Enemy): void {
+    const img = e.kind === "scout" ? this.assets.scout : e.kind === "riot" ? (e.shielded ? this.assets.riot : this.assets.riotOpen) : this.assets.hover;
+    const dw = e.kind === "hover" ? 92 : e.kind === "riot" ? 96 : 78;
+    const dh = dw * (img.height / img.width);
+    const flash = hitFlashStrength(e.flash);
+    const cx = e.x + e.w / 2;
+    const feet = e.y + e.h;
+    if (e.kind === "hover") {
+      const pose = hoverPose(e.phase, e.vx);
+      this.ctx.save();
+      this.ctx.translate(cx - e.facing * e.recoil * 26, feet - pose.bob);
+      this.ctx.rotate(pose.tilt);
+      this.drawThrusters(0, -6, pose.thrust, e.facing);
+      this.drawSprite(img, -dw / 2, -dh, dw, dh, e.facing < 0, flash > 0, flash);
+      this.ctx.restore();
+      return;
+    }
+    const pose = walkPose(e.walk, true);
+    const x = cx - dw / 2 - e.facing * e.recoil * 22;
+    const y = feet - dh - pose.bob;
+    const leg = e.kind === "riot" ? "#6f7d52" : "#c4a15a";
+    this.drawWalker(img, x, y, dw, dh, e.facing < 0, flash, pose, leg);
+  }
+
+  private drawWalker(
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    flip: boolean,
+    flash: number,
+    pose: { bob: number; stride: number; leftLift: number; rightLift: number },
+    leg: string,
+  ): void {
+    const ctx = this.ctx;
+    const lean = (flip ? -1 : 1) * pose.stride * 0.01;
+    ctx.save();
+    ctx.translate(x + w / 2, y + h);
+    ctx.rotate(lean);
+    ctx.translate(-(x + w / 2), -(y + h));
+    this.drawSprite(img, x, y, w, h, flip, flash > 0, flash);
+    this.drawStrideLeg(x + w * 0.33, y + h + 1, pose.stride, pose.leftLift, flip, leg);
+    this.drawStrideLeg(x + w * 0.67, y + h + 1, -pose.stride, pose.rightLift, flip, leg);
+    ctx.restore();
+  }
+
+  private drawStrideLeg(x: number, y: number, stride: number, lift: number, flip: boolean, color: string): void {
+    const ctx = this.ctx;
+    const dir = flip ? -1 : 1;
+    ctx.save();
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 3;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(x + stride * dir - 6, y - 22 - lift, 12, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(x + stride * dir - 12, y - 6 - lift, 24, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawThrusters(x: number, y: number, thrust: number, facing: number): void {
+    const ctx = this.ctx;
+    const flame = 22 + thrust * 26;
+    for (const side of [-1, 1]) {
+      const fx = x + side * 14 - facing * 2;
+      ctx.save();
+      ctx.fillStyle = "#142033";
+      ctx.beginPath();
+      ctx.moveTo(fx - 8, y);
+      ctx.lineTo(fx + 8, y);
+      ctx.lineTo(fx, y + flame + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#ff9a3c";
+      ctx.beginPath();
+      ctx.moveTo(fx - 6, y + 1);
+      ctx.lineTo(fx + 6, y + 1);
+      ctx.lineTo(fx, y + flame);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#7af6ff";
+      ctx.beginPath();
+      ctx.moveTo(fx - 3, y + 2);
+      ctx.lineTo(fx + 3, y + 2);
+      ctx.lineTo(fx, y + flame * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawBoss(): void {
+    const boss = this.boss;
+    if (!boss) return;
+    const ctx = this.ctx;
+    const bossH = boss.w * (this.assets.boss.height / this.assets.boss.width);
+    const pulse = bossPulse(this.time, boss.phase);
+    const warn = Math.max(boss.telegraph, boss.slamWarn);
+    const stomp = boss.recoil > 0.08 ? Math.sin((0.22 - boss.recoil) * 18) * 7 : 0;
+    const flash = hitFlashStrength(boss.flash);
+    const drawY = boss.y + boss.h - bossH + stomp;
+    this.drawSprite(this.assets.boss, boss.x, drawY, boss.w, bossH, false, flash > 0, flash);
+    const coreX = boss.x + boss.w * 0.5;
+    const coreY = drawY + bossH * 0.46;
+    ctx.save();
+    ctx.globalAlpha = 0.28 + pulse * 0.42;
+    ctx.fillStyle = warn > 0.15 ? "#ff5a4a" : "#ffbf2e";
+    ctx.beginPath();
+    ctx.arc(coreX, coreY, 16 + pulse * 12 + warn * 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = warn > 0.15 ? "#ffe27a" : "#fff6c2";
+    ctx.beginPath();
+    ctx.arc(coreX, coreY, 7 + pulse * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    if (warn > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 90, 74, ${0.35 + warn * 0.6})`;
+      ctx.lineWidth = 5;
+      ctx.strokeRect(boss.x - 10, drawY - 8, boss.w + 20, bossH + 16);
+      ctx.restore();
+    }
+    for (let i = 0; i < boss.plates; i++) {
+      ctx.drawImage(this.assets.shield, boss.x + 16 + i * 46, drawY + 62, 42, 86);
+    }
+  }
+
   private drawSprite(
     img: HTMLImageElement,
     x: number,
@@ -1577,6 +1810,7 @@ export class Game {
     h: number,
     flip: boolean,
     flash: boolean,
+    flashAmount = flash ? 1 : 0,
   ): void {
     const ctx = this.ctx;
     ctx.save();
@@ -1587,13 +1821,42 @@ export class Game {
     } else {
       ctx.drawImage(img, x, y, w, h);
     }
-    if (flash) {
-      ctx.globalAlpha *= 0.55;
-      ctx.filter = "brightness(2.4)";
-      if (flip) ctx.drawImage(img, 0, 0, w, h);
-      else ctx.drawImage(img, x, y, w, h);
-    }
     ctx.restore();
+    if (flash && flashAmount > 0) this.drawWhiteFlash(img, x, y, w, h, flip, flashAmount);
+  }
+
+  private drawWhiteFlash(
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    flip: boolean,
+    amount: number,
+  ): void {
+    const canvas = this.flashCanvas;
+    const width = Math.max(1, Math.ceil(w));
+    const height = Math.max(1, Math.ceil(h));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const flash = canvas.getContext("2d");
+    if (!flash) return;
+    flash.setTransform(1, 0, 0, 1, 0, 0);
+    flash.clearRect(0, 0, width, height);
+    flash.globalCompositeOperation = "source-over";
+    if (flip) {
+      flash.translate(width, 0);
+      flash.scale(-1, 1);
+    }
+    flash.drawImage(img, 0, 0, width, height);
+    flash.setTransform(1, 0, 0, 1, 0, 0);
+    flash.globalCompositeOperation = "source-atop";
+    flash.fillStyle = `rgba(255,255,255,${Math.min(1, amount)})`;
+    flash.fillRect(0, 0, width, height);
+    flash.globalCompositeOperation = "source-over";
+    this.ctx.drawImage(canvas, x, y, w, h);
   }
 
   private drawLava(x: number, y: number, w: number, h: number): void {
@@ -1856,9 +2119,36 @@ export class Game {
         upHeld: this.input.state.up,
         scrap: this.save.scrap,
         enemies: this.enemies.filter((e) => e.alive).length,
-        boss: this.boss ? { hp: this.boss.hp, plates: this.boss.plates, alive: this.boss.alive } : null,
+        enemyAnim: this.enemies.filter((e) => e.alive).map((e) => ({
+          kind: e.kind,
+          x: e.x,
+          y: e.y,
+          walk: e.walk,
+          recoil: e.recoil,
+          flash: e.flash,
+          phase: e.phase,
+          vx: e.vx,
+          shielded: e.shielded,
+        })),
+        fx: {
+          shake: this.shake,
+          particles: this.particles.length,
+          debris: this.debris.length,
+          flashes: this.enemies.filter((e) => e.alive && e.flash > 0).length + (this.boss?.alive && this.boss.flash > 0 ? 1 : 0),
+        },
+        boss: this.boss ? {
+          hp: this.boss.hp,
+          plates: this.boss.plates,
+          alive: this.boss.alive,
+          telegraph: this.boss.telegraph,
+          slamWarn: this.boss.slamWarn,
+          phase: this.boss.phase,
+          recoil: this.boss.recoil,
+          flash: this.boss.flash,
+        } : null,
         hp: this.player?.hp ?? 0,
         audio: this.audio.snapshot(),
+        layout: document.body.dataset.layout ?? "",
       }),
       setScreen: (screen: Screen) => { this.screen = screen; },
       giveScrap: (n: number) => { this.save.scrap += n; writeSave(this.save); },
@@ -1870,6 +2160,19 @@ export class Game {
       quietEnemies: () => {
         for (const enemy of this.enemies) enemy.cooldown = 99;
         this.shots = [];
+      },
+      hitNearest: () => {
+        const enemy = this.enemies.find((item) => item.alive);
+        if (!enemy) return;
+        enemy.flash = 0.16;
+        this.shake = Math.max(this.shake, 4);
+        this.sparks(enemy.x + enemy.w / 2, enemy.y + 20, "#ffffff", 8, 200);
+        this.debris.push(...scrapDebris(enemy.x + enemy.w / 2, enemy.y + 20, 3));
+      },
+      ripNearestShield: () => {
+        const enemy = this.enemies.find((item) => item.alive && item.shielded);
+        if (!enemy) return;
+        this.ripEnemy({ id: `enemy-${enemy.homeX}`, x: enemy.x + enemy.w * 0.2, y: enemy.y + enemy.h * 0.45, kind: "enemy" });
       },
       spawnShot: (x: number, y: number, vx: number, vy: number) => {
         this.shots.push({ x, y, vx, vy, w: 10, h: 10, friendly: false, damage: 1, life: 2.4 });

@@ -182,9 +182,9 @@ export function stepHorizontalPull(
 }
 
 export function launchFromSwing(body: SwingBody): { vx: number; vy: number } {
-  let vx = body.vx * 1.08;
-  let vy = body.vy * 1.05;
-  if (vy > -80 && Math.abs(vx) > 180) vy -= 120;
+  let vx = body.vx * 1.16;
+  let vy = body.vy * 1.12;
+  if (vy > -80 && Math.abs(vx) > 160) vy -= 150;
   const speed = Math.hypot(vx, vy);
   if (speed > MAX_SWING_SPEED) {
     vx *= MAX_SWING_SPEED / speed;
