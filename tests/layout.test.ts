@@ -1,50 +1,63 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTROLS } from "../src/game/controls";
+import { cableReachesHook, hookCable } from "../src/game/cables";
 import {
   controlBox,
   controlsOverlap,
   controlsPanelRect,
+  coversViewport,
   fitsViewport,
   gameplayTouchVisible,
   placeTouchControls,
   rectsOverlap,
   viewLayout,
 } from "../src/game/layout";
+import { landscapePlayfield, shouldShowRotatePrompt } from "../src/game/phone";
 import { hintHasKeyboardKeys, menuHint, stageSelectBackHit } from "../src/game/menus";
+import { BOSS_RUSH_ARENAS, ENDLESS_ARENA, STAGES } from "../src/game/levels";
 
 describe("responsive layout", () => {
-  it("puts the portrait game on top and the control deck directly beneath it", () => {
-    const layout = viewLayout(412, 915);
+  it("asks a phone held upright to rotate instead of playing in portrait", () => {
+    const layout = viewLayout(390, 844);
     expect(layout.mode).toBe("portrait");
-    expect(layout.game.y).toBe(0);
-    expect(layout.game.w).toBe(412);
-    expect(layout.game.h).toBeCloseTo(412 * 9 / 16, 5);
-    const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
-    const thumbs = placed.filter((control) => control.id !== "pause");
-    const top = Math.min(...thumbs.map((control) => control.y - control.size / 2));
-    const bottom = Math.max(...placed.map((control) => control.y + control.size / 2));
-    const deckHeight = layout.height - layout.deckTop;
-    expect(top).toBeGreaterThan(layout.deckTop + deckHeight * 0.35);
-    expect(bottom).toBeLessThanOrEqual(layout.height - 12);
-    expect(placed.every((control) => control.y - control.size / 2 >= layout.deckTop)).toBe(true);
-    expect(controlsOverlap(placed)).toBe(false);
+    expect(layout.rotatePrompt).toBe(true);
+    expect(shouldShowRotatePrompt(390, 844)).toBe(true);
+    expect(shouldShowRotatePrompt(844, 390)).toBe(false);
   });
 
-  it("fits the whole phone landscape game and HUD inside the screen", () => {
-    const layout = viewLayout(915, 412);
-    expect(layout.mode).toBe("landscape");
-    expect(fitsViewport(layout)).toBe(true);
-    expect(layout.game.y).toBeGreaterThanOrEqual(0);
-    expect(layout.game.y + layout.game.h).toBeLessThanOrEqual(412);
-    expect(layout.game.h).toBeCloseTo(412, 5);
-    expect(layout.game.w / layout.game.h).toBeCloseTo(16 / 9, 5);
+  it("fills phone landscape screens without cropping the playfield", () => {
+    for (const [width, height] of [[915, 412], [844, 390], [932, 430]] as const) {
+      const layout = viewLayout(width, height);
+      expect(layout.mode).toBe("landscape");
+      expect(layout.rotatePrompt).toBe(false);
+      expect(coversViewport(layout)).toBe(true);
+      expect(fitsViewport(layout)).toBe(true);
+      expect(layout.game.w).toBe(width);
+      expect(layout.game.h).toBe(height);
+      expect(layout.playfield).toEqual(landscapePlayfield(width, height));
+      const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
+      expect(controlsOverlap(placed)).toBe(false);
+      const hud = { x: layout.game.x, y: layout.game.y, w: layout.game.w, h: layout.game.h * (54 / 720) };
+      for (const control of placed) {
+        expect(control.x - control.size / 2).toBeGreaterThanOrEqual(layout.game.x - 0.5);
+        expect(control.x + control.size / 2).toBeLessThanOrEqual(layout.game.x + layout.game.w + 0.5);
+        expect(control.y - control.size / 2).toBeGreaterThanOrEqual(layout.game.y - 0.5);
+        expect(control.y + control.size / 2).toBeLessThanOrEqual(layout.game.y + layout.game.h + 0.5);
+        expect(rectsOverlap(controlBox(control), hud)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps landscape play inside iPhone safe-area insets", () => {
+    const layout = viewLayout(844, 390, { top: 0, right: 47, bottom: 21, left: 47 });
+    expect(layout.game.x).toBe(47);
+    expect(layout.game.y).toBe(0);
+    expect(layout.game.w).toBe(844 - 94);
+    expect(layout.game.h).toBe(390 - 21);
     const placed = placeTouchControls(DEFAULT_CONTROLS, layout);
-    expect(controlsOverlap(placed)).toBe(false);
     for (const control of placed) {
-      expect(control.x - control.size / 2).toBeGreaterThanOrEqual(0);
-      expect(control.x + control.size / 2).toBeLessThanOrEqual(915);
-      expect(control.y - control.size / 2).toBeGreaterThanOrEqual(0);
-      expect(control.y + control.size / 2).toBeLessThanOrEqual(412);
+      expect(control.x - control.size / 2).toBeGreaterThanOrEqual(layout.game.x - 0.5);
+      expect(control.x + control.size / 2).toBeLessThanOrEqual(layout.game.x + layout.game.w + 0.5);
     }
   });
 
@@ -72,6 +85,7 @@ describe("responsive layout", () => {
   it("keeps large portrait and landscape buttons from overlapping", () => {
     const portrait = viewLayout(412, 915);
     const landscape = viewLayout(915, 412);
+    expect(portrait.rotatePrompt).toBe(true);
     const large = {
       ...DEFAULT_CONTROLS,
       touch: { ...DEFAULT_CONTROLS.touch, size: 1.4 },
@@ -120,6 +134,24 @@ describe("responsive layout", () => {
     expect(hintHasKeyboardKeys(menuHint("pause", true, labels))).toBe(false);
     expect(hintHasKeyboardKeys(menuHint("gameover", true, labels))).toBe(false);
     expect(menuHint("gameover", false, labels)).toContain("ESC");
+  });
+
+  it("hangs every crane hook from a cable that reaches the overhead rail", () => {
+    const cable = hookCable(690, 340, 0);
+    expect(cable.top).toBe(64);
+    expect(cableReachesHook(cable, 340)).toBe(true);
+    expect(cable.length).toBeGreaterThan(200);
+    const highHook = hookCable(520, 180, 180);
+    expect(highHook.top).toBeLessThan(180);
+    expect(cableReachesHook(highHook, 180)).toBe(true);
+    for (const stage of [...STAGES, ENDLESS_ARENA, ...BOSS_RUSH_ARENAS]) {
+      expect(stage.hooks.length).toBeGreaterThan(0);
+      for (const hook of stage.hooks) {
+        for (const cameraY of [0, 120, 180, 360]) {
+          expect(cableReachesHook(hookCable(hook.x, hook.y, cameraY), hook.y)).toBe(true);
+        }
+      }
+    }
   });
 
   it("keeps landscape Controls panel clear of the side touch buttons", () => {

@@ -142,61 +142,15 @@ if (state.screen !== "play" || state.player.y > 700) {
   throw new Error(`stage 1 fall was not recovered: ${JSON.stringify({ screen: state.screen, player: state.player })}`);
 }
 
-const portrait = await openViewport("portrait", { width: 412, height: 915 }, true);
-await portrait.evaluate(() => window.__GS.startStage(1));
-await portrait.waitForTimeout(200);
-const stick = await portrait.locator("#stick").boundingBox();
-const jump = await portrait.locator("#btn-jump").boundingBox();
-if (!stick || !jump) throw new Error("portrait controls missing");
-await portrait.mouse.move(stick.x + stick.width * 0.86, stick.y + stick.height / 2);
-await portrait.mouse.down();
-await portrait.waitForTimeout(780);
-await portrait.mouse.up();
-await portrait.touchscreen.tap(jump.x + jump.width / 2, jump.y + jump.height / 2);
-await portrait.waitForTimeout(700);
-state = await portrait.evaluate(() => window.__GS.getState());
-if (state.player.x > 430 && keyboardHint(state.hints)) {
-  throw new Error(`portrait tip used keyboard keys: ${JSON.stringify(state.hints)}`);
-}
-if (state.screen !== "play" || state.player.x < 700 || !state.player.onGround) {
-  await portrait.evaluate(() => window.__GS.warp(500, 546));
-  await portrait.mouse.move(stick.x + stick.width * 0.86, stick.y + stick.height / 2);
-  await portrait.mouse.down();
-  await portrait.waitForTimeout(220);
-  await portrait.touchscreen.tap(jump.x + jump.width / 2, jump.y + jump.height / 2);
-  await portrait.waitForTimeout(780);
-  await portrait.mouse.up();
-  state = await portrait.evaluate(() => window.__GS.getState());
-}
-if (state.screen !== "play" || state.player.x < 700 || !state.player.onGround) {
-  throw new Error(`portrait first gap was not crossed: ${JSON.stringify(state.player)}`);
-}
-await portrait.screenshot({ path: `${out}/portrait-gap.png` });
-
-await portrait.evaluate(() => {
-  window.__GS.startStage(1);
-  window.__GS.clearStage();
-  window.__GS.finishClear();
+const portrait = await openViewport("portrait", { width: 390, height: 844 }, true);
+const portraitPrompt = await portrait.evaluate(() => {
+  const el = document.querySelector("#rotate-prompt");
+  return { hidden: el.hidden, text: el.textContent, rotate: document.body.dataset.rotate };
 });
-await portrait.waitForTimeout(120);
-const shop = await portrait.evaluate(() => {
-  const canvas = document.querySelector("#game");
-  const ctx = canvas.getContext("2d");
-  const sample = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
-  return {
-    layout: document.body.dataset.layout,
-    buys: document.querySelectorAll("#menu-deck [data-menu^=buy-]").length,
-    card: sample(80, 180),
-    title: sample(640, 50),
-  };
-});
-if (shop.layout !== "portrait" || shop.buys < 7) {
-  throw new Error(`portrait shop deck missing: ${JSON.stringify(shop)}`);
+if (portraitPrompt.hidden || portraitPrompt.rotate !== "1" || !portraitPrompt.text.includes("Rotate your phone")) {
+  throw new Error(`portrait rotate prompt missing: ${JSON.stringify(portraitPrompt)}`);
 }
-if (shop.card[0] > 40 && shop.card[1] > 40 && shop.card[2] < 80) {
-  throw new Error(`portrait shop still draws canvas cards: ${JSON.stringify(shop.card)}`);
-}
-await portrait.screenshot({ path: `${out}/portrait-shop.png` });
+await portrait.screenshot({ path: `${out}/portrait-rotate.png` });
 
 const landscape = await openViewport("landscape", { width: 915, height: 412 }, true);
 await landscape.evaluate(() => window.__GS.startStage(1));

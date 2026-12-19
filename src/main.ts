@@ -1,4 +1,7 @@
 import { Game } from "./game/Game";
+import { preventIosGestures } from "./game/phone";
+
+preventIosGestures();
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const touch = document.querySelector<HTMLElement>("#touch");

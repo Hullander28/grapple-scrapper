@@ -8,6 +8,9 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 html,
@@ -15,11 +18,93 @@ body {
   margin: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0b3d6e;
   font-family: "Trebuchet MS", "Arial Black", sans-serif;
   touch-action: none;
   user-select: none;
+  position: fixed;
+  inset: 0;
+}
+
+#safe-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+#rotate-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  gap: 22px;
+  padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 20%, #4eb6f5 0%, #1b78c8 42%, #0c3d6c 100%);
+  color: #ffffff;
+  text-align: center;
+}
+
+#rotate-prompt[hidden] {
+  display: none;
+}
+
+#rotate-prompt p {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 900;
+  text-shadow: 0 3px 0 #142033;
+}
+
+.phone-rotate {
+  width: 108px;
+  height: 188px;
+  margin: 0 auto;
+  animation: rotate-phone 2.2s ease-in-out infinite;
+}
+
+.phone-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 8px solid #142033;
+  border-radius: 22px;
+  background: linear-gradient(#ffe27a, #ffbf2e);
+  box-shadow: 0 8px 0 #142033;
+}
+
+.phone-body::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 36px;
+  height: 8px;
+  margin-left: -18px;
+  border-radius: 8px;
+  background: #142033;
+}
+
+.phone-body::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  width: 28px;
+  height: 8px;
+  margin-left: -14px;
+  border-radius: 8px;
+  background: #142033;
+}
+
+@keyframes rotate-phone {
+  0%, 35% { transform: rotate(0deg); }
+  70%, 100% { transform: rotate(90deg); }
 }
 
 #app {
@@ -40,6 +125,7 @@ body {
   display: block;
   background: #49b4f2;
   box-shadow: 0 0 0 4px #102033, 0 18px 40px rgba(0, 0, 0, 0.35);
+  touch-action: none;
 }
 
 #control-deck {
@@ -125,13 +211,17 @@ body {
 
 body[data-layout="portrait"] #app,
 body[data-layout="landscape"] #app {
-  background:
-    linear-gradient(#2a2118, #17130f 42%, #120e0b),
-    repeating-linear-gradient(90deg, #3a2c1c 0 18px, #2a2118 18px 36px);
+  background: #0b3d6e;
 }
 
 body[data-layout="landscape"] #game {
-  box-shadow: 0 0 0 4px #142033;
+  box-shadow: none;
+}
+
+body[data-rotate="1"] #touch,
+body[data-rotate="1"] #menu-deck,
+body[data-rotate="1"] #controls-ui {
+  display: none !important;
 }
 
 body[data-layout="portrait"] #game {

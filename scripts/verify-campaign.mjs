@@ -238,24 +238,14 @@ attach(portrait);
 await portrait.goto(base, { waitUntil: "networkidle" });
 await waitForGame(portrait);
 await touchHidden(portrait, "portrait title");
-await portrait.evaluate(() => window.__GS.openSelect());
-await portrait.waitForTimeout(80);
-await touchHidden(portrait, "portrait stage select");
-await portrait.evaluate(() => window.__GS.startStage(4));
-await portrait.waitForTimeout(200);
-await portrait.keyboard.press("Escape");
-await portrait.waitForTimeout(80);
-await touchHidden(portrait, "portrait pause");
-await portrait.evaluate(() => {
-  window.__GS.setScreen("clear");
+const portraitPrompt = await portrait.evaluate(() => {
+  const el = document.querySelector("#rotate-prompt");
+  return { hidden: el.hidden, text: el.textContent, rotate: document.body.dataset.rotate };
 });
-await portrait.waitForTimeout(40);
-await touchHidden(portrait, "portrait stage clear");
-await portrait.evaluate(() => window.__GS.startEndless());
-await portrait.waitForTimeout(160);
-state = await portrait.evaluate(() => window.__GS.getState());
-if (!state.endless || state.screen !== "play") throw new Error("portrait endless failed");
-await portrait.screenshot({ path: `${out}/portrait-endless.png` });
+if (portraitPrompt.hidden || portraitPrompt.rotate !== "1" || !portraitPrompt.text.includes("Rotate your phone")) {
+  throw new Error(`portrait rotate prompt missing: ${JSON.stringify(portraitPrompt)}`);
+}
+await portrait.screenshot({ path: `${out}/portrait-rotate.png` });
 
 const landscape = await browser.newPage({
   viewport: { width: 915, height: 412 },
@@ -285,7 +275,7 @@ const landscapeFrame = await landscape.evaluate(() => {
 if (landscapeFrame.layout !== "landscape" || landscapeFrame.stage !== 4) {
   throw new Error(`landscape stage 4 failed: ${JSON.stringify(landscapeFrame)}`);
 }
-if (landscapeFrame.box.top < -0.5 || landscapeFrame.box.bottom > 412.5 || Math.abs(landscapeFrame.box.height - 412) > 1.5) {
+if (landscapeFrame.box.top < -0.5 || landscapeFrame.box.bottom > 412.5 || Math.abs(landscapeFrame.box.height - 412) > 1.5 || Math.abs(landscapeFrame.box.width - 915) > 1.5) {
   throw new Error(`landscape HUD cropped: ${JSON.stringify(landscapeFrame.box)}`);
 }
 if (landscapeFrame.hud[3] < 200) throw new Error(`landscape HUD missing: ${JSON.stringify(landscapeFrame.hud)}`);

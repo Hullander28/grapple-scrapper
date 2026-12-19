@@ -317,33 +317,13 @@ const portrait = await browser.newPage({
 attach(portrait);
 await portrait.goto(base, { waitUntil: "networkidle" });
 await waitForGame(portrait);
-await portrait.evaluate(() => window.__GS.startStage(1));
-await portrait.waitForTimeout(300);
-const portraitLayout = await portrait.evaluate(() => {
-  const ids = ["#stick", "#btn-jump", "#btn-crouch", "#btn-grapple", "#btn-fire", "#btn-pause"];
-  return ids.map((id) => {
-    const r = document.querySelector(id).getBoundingClientRect();
-    return { id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-  });
+const portraitPrompt = await portrait.evaluate(() => {
+  const el = document.querySelector("#rotate-prompt");
+  return { hidden: el.hidden, text: el.textContent, rotate: document.body.dataset.rotate };
 });
-for (let i = 0; i < portraitLayout.length; i++) {
-  for (let j = i + 1; j < portraitLayout.length; j++) {
-    if (overlaps(portraitLayout[i], portraitLayout[j])) {
-      throw new Error(`portrait controls overlap: ${portraitLayout[i].id} ${portraitLayout[j].id}`);
-    }
-  }
-  const r = portraitLayout[i];
-  if (r.left < -1 || r.right > 391 || r.top < -1 || r.bottom > 845) {
-    throw new Error(`portrait control offscreen: ${JSON.stringify(r)}`);
-  }
+if (portraitPrompt.hidden || portraitPrompt.rotate !== "1" || !portraitPrompt.text.includes("Rotate your phone")) {
+  throw new Error(`portrait rotate prompt missing: ${JSON.stringify(portraitPrompt)}`);
 }
-await clickCanvas(portrait, 640, 516);
-// title click may miss if stage already started; open from pause instead
-await portrait.evaluate(() => {
-  window.__GS.setScreen("pause");
-  window.__GS.openControls("pause");
-});
-await portrait.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
 await portrait.screenshot({ path: `${out}/portrait-controls.png` });
 
 await browser.close();

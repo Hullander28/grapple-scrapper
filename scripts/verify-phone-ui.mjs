@@ -100,6 +100,10 @@ async function openSelectAndBack(page, label, touch) {
   let state = await page.evaluate(() => window.__GS.getState());
   if (state.screen !== "select") throw new Error(`${label} stage select did not open`);
   if (touch) await assertNoKeyboardHints(page, `${label} stage select`);
+  if (label === "portrait") {
+    await page.evaluate(() => window.__GS.setScreen("title"));
+    return;
+  }
   await clickCanvas(page, 640, 564);
   await page.waitForTimeout(80);
   state = await page.evaluate(() => window.__GS.getState());
@@ -127,6 +131,24 @@ async function checkViewport(name, viewport, touch) {
   });
   await openSelectAndBack(page, name, touch);
   await page.screenshot({ path: `${out}/${name}-title.png` });
+
+  if (name === "portrait") {
+    const prompt = await page.evaluate(() => {
+      const el = document.querySelector("#rotate-prompt");
+      return {
+        hidden: el.hidden,
+        text: el.textContent,
+        rotate: document.body.dataset.rotate,
+        touchHidden: document.querySelector("#touch").hidden || getComputedStyle(document.querySelector("#touch")).display === "none",
+      };
+    });
+    if (prompt.hidden || prompt.rotate !== "1" || !prompt.text.includes("Rotate your phone") || !prompt.touchHidden) {
+      throw new Error(`portrait rotate prompt missing: ${JSON.stringify(prompt)}`);
+    }
+    await page.screenshot({ path: `${out}/portrait-rotate.png` });
+    await page.close();
+    return;
+  }
 
   if (touch) {
     await page.evaluate(() => window.__GS.startStage(1));
@@ -184,71 +206,16 @@ async function checkViewport(name, viewport, touch) {
       const box = canvas.getBoundingClientRect();
       return { top: box.top, bottom: box.bottom, height: box.height };
     });
+    const filled = await page.evaluate(() => {
+      const box = document.querySelector("#game").getBoundingClientRect();
+      return { left: box.left, right: box.right, width: box.width };
+    });
     if (frame.top < -0.5 || frame.bottom > 412.5 || Math.abs(frame.height - 412) > 1.5) {
       throw new Error(`landscape HUD cropped: ${JSON.stringify(frame)}`);
     }
-  }
-
-  if (name === "portrait") {
-    await page.evaluate(() => window.__GS.startStage(1));
-    await page.waitForTimeout(180);
-    const portrait = await page.evaluate(() => {
-      const canvas = document.querySelector("#game").getBoundingClientRect();
-      const deck = document.querySelector("#control-deck").getBoundingClientRect();
-      const ids = ["#stick", "#btn-jump", "#btn-crouch", "#btn-grapple", "#btn-fire", "#btn-pause"];
-      const rects = ids.map((id) => {
-        const r = document.querySelector(id).getBoundingClientRect();
-        return { id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-      });
-      return { canvasBottom: canvas.bottom, deckTop: deck.top, deckHeight: deck.height, rects };
-    });
-    if (Math.abs(portrait.deckTop - portrait.canvasBottom) > 2) {
-      throw new Error(`portrait deck gap: ${JSON.stringify(portrait)}`);
+    if (filled.left > 0.5 || filled.right < 914.5 || Math.abs(filled.width - 915) > 1.5) {
+      throw new Error(`landscape canvas did not fill the screen: ${JSON.stringify(filled)}`);
     }
-    const top = Math.min(...portrait.rects.filter((rect) => rect.id !== "#btn-pause").map((rect) => rect.top));
-    if (top < portrait.deckTop + portrait.deckHeight * 0.35) {
-      throw new Error(`portrait controls not in thumb zone: ${JSON.stringify(portrait)}`);
-    }
-    for (let i = 0; i < portrait.rects.length; i++) {
-      for (let j = i + 1; j < portrait.rects.length; j++) {
-        const a = portrait.rects[i];
-        const b = portrait.rects[j];
-        if (!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) {
-          throw new Error(`portrait controls overlap: ${a.id} ${b.id}`);
-        }
-      }
-    }
-    await page.screenshot({ path: `${out}/portrait-play.png` });
-    await page.evaluate(() => {
-      window.__GS.startStage(1);
-      window.__GS.clearStage();
-      window.__GS.finishClear();
-      window.__GS.giveScrap(40);
-    });
-    await page.waitForTimeout(80);
-    const shopDeck = await page.evaluate(() => ({
-      hidden: document.querySelector("#menu-deck").hidden,
-      buys: [...document.querySelectorAll("#menu-deck [data-menu^=buy-]")].map((button) => button.textContent),
-      cont: Boolean(document.querySelector("#menu-deck [data-menu=continue]")),
-      hints: window.__GS.getState().hints,
-    }));
-    if (shopDeck.hidden || shopDeck.buys.length < 7 || !shopDeck.cont) {
-      throw new Error(`portrait shop menu deck missing upgrades: ${JSON.stringify(shopDeck)}`);
-    }
-    if (keyboardHint(shopDeck.hints)) throw new Error(`portrait shop still shows keyboard hints: ${JSON.stringify(shopDeck.hints)}`);
-    await page.click("#menu-deck [data-menu=buy-2]");
-    await page.waitForTimeout(80);
-    const bought = await page.evaluate(() => window.__GS.getState().save.upgrades.plasma);
-    if (!bought) throw new Error("portrait shop upgrade button did not buy plasma");
-    await page.screenshot({ path: `${out}/portrait-shop.png` });
-    await page.evaluate(() => window.__GS.setScreen("title"));
-    await page.waitForTimeout(80);
-    const menuDeck = await page.evaluate(() => ({
-      hidden: document.querySelector("#menu-deck").hidden,
-      back: Boolean(document.querySelector("#menu-deck [data-menu=select]")),
-    }));
-    if (menuDeck.hidden || !menuDeck.back) throw new Error(`portrait title menu deck missing: ${JSON.stringify(menuDeck)}`);
-    await page.screenshot({ path: `${out}/portrait-title.png` });
   }
 
   await page.close();

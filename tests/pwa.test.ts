@@ -16,6 +16,7 @@ describe("pwa install files", () => {
     expect(manifest.name).toBe("Grapple Scrapper");
     expect(manifest.short_name).toBe("Grapple Scrapper");
     expect(manifest.display).toBe("standalone");
+    expect(manifest.orientation).toBe("landscape");
     expect(manifest.start_url).toBe("./");
     expect(manifest.scope).toBe("./");
     expect(manifest.background_color).toBe("#1a1410");
@@ -29,6 +30,9 @@ describe("pwa install files", () => {
     expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
     expect(html).toContain('href="./favicon.png"');
     expect(html).toContain('href="./apple-touch-icon.png"');
+    expect(html).toContain("viewport-fit=cover");
+    expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
+    expect(html).toContain('id="rotate-prompt"');
 
     const sw = readFileSync(resolve(root, "public/sw.js"), "utf8");
     expect(sw).toContain("text/html");

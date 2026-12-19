@@ -204,80 +204,20 @@ const portraitTitleTouch = await portrait.evaluate(() => ({
 if (portraitTitleTouch.screen !== "title" || !portraitTitleTouch.hidden) {
   throw new Error(`portrait title still shows touch controls: ${JSON.stringify(portraitTitleTouch)}`);
 }
-await portrait.evaluate(() => window.__GS.startStage(1));
-await portrait.waitForTimeout(300);
-const portraitFrame = await portrait.evaluate(() => {
-  const canvas = document.querySelector("#game").getBoundingClientRect();
-  const deck = document.querySelector("#control-deck");
-  const deckBox = deck.getBoundingClientRect();
+const portraitPrompt = await portrait.evaluate(() => {
+  const el = document.querySelector("#rotate-prompt");
   return {
+    hidden: el.hidden,
+    text: el.textContent,
+    rotate: document.body.dataset.rotate,
     layout: document.body.dataset.layout,
-    canvas: { top: canvas.top, bottom: canvas.bottom, width: canvas.width, height: canvas.height, left: canvas.left },
-    deckHidden: deck.hidden,
-    deckTop: deckBox.top,
-    deckHeight: deckBox.height,
   };
 });
-if (portraitFrame.layout !== "portrait") throw new Error(`expected portrait layout, got ${portraitFrame.layout}`);
-if (portraitFrame.deckHidden || Math.abs(portraitFrame.canvas.top) > 1 || Math.abs(portraitFrame.canvas.width - 412) > 1) {
-  throw new Error(`portrait canvas framing failed: ${JSON.stringify(portraitFrame)}`);
-}
-if (Math.abs(portraitFrame.canvas.height / portraitFrame.canvas.width - 9 / 16) > 0.01) {
-  throw new Error(`portrait canvas distorted: ${JSON.stringify(portraitFrame.canvas)}`);
-}
-const portraitControls = await controlRects(portrait);
-assertNoOverlap(portraitControls, "portrait", 412, 915);
-const thumbControls = portraitControls.filter((rect) => rect.id !== "#btn-pause");
-const controlTop = Math.min(...thumbControls.map((rect) => rect.top));
-const controlBottom = Math.max(...portraitControls.map((rect) => rect.bottom));
-const gap = controlTop - portraitFrame.canvas.bottom;
-const deckHeight = portraitFrame.deckHeight;
-if (controlTop < portraitFrame.deckTop + deckHeight * 0.35) {
-  throw new Error(`portrait controls are not in the thumb zone: ${JSON.stringify({ portraitFrame, controlTop })}`);
-}
-if (controlBottom > 915 - 8) throw new Error(`portrait controls spill off the bottom: ${controlBottom}`);
-if (Math.abs(portraitFrame.deckTop - portraitFrame.canvas.bottom) > 2) {
-  throw new Error(`portrait deck is not flush under the canvas: ${JSON.stringify(portraitFrame)}`);
-}
-const portraitPixel = await portrait.evaluate(() => {
-  const canvas = document.querySelector("#game").getBoundingClientRect();
-  const sample = document.elementFromPoint(206, canvas.bottom + 4);
-  return { id: sample?.id ?? "", tag: sample?.tagName ?? "" };
-});
-if (portraitPixel.id !== "control-deck" && portraitPixel.id !== "touch") {
-  throw new Error(`portrait gap is not the control deck: ${JSON.stringify(portraitPixel)}`);
+if (portraitPrompt.hidden || portraitPrompt.rotate !== "1" || portraitPrompt.layout !== "portrait" || !portraitPrompt.text.includes("Rotate your phone")) {
+  throw new Error(`portrait rotate prompt missing: ${JSON.stringify(portraitPrompt)}`);
 }
 await portrait.screenshot({ path: `${out}/portrait.png` });
-
-await portrait.evaluate(() => window.__GS.openControls("pause"));
-await portrait.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
-await portrait.click("[data-size='1.22']");
-await portrait.waitForTimeout(80);
-const portraitLarge = await controlRects(portrait);
-assertNoOverlap(portraitLarge, "portrait large", 412, 915);
-await portrait.click("#hand-toggle");
-await portrait.waitForTimeout(80);
-assertNoOverlap(await controlRects(portrait), "portrait swapped", 412, 915);
-await portrait.click("[data-act=reset]");
-await portrait.click("[data-act=back]");
-await portrait.evaluate(() => window.__GS.openControls("pause"));
-await portrait.waitForSelector("#controls-ui:not([hidden])", { timeout: 4000 });
-const portraitCustomizer = await portrait.evaluate(() => {
-  const panel = document.querySelector(".controls-panel").getBoundingClientRect();
-  const ids = ["[data-size='0.78']", "[data-size='1']", "[data-size='1.22']", "#touch-size", "#touch-opacity", "#hand-toggle"];
-  return ids.map((id) => {
-    const r = document.querySelector(id).getBoundingClientRect();
-    return { id, top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, panelBottom: panel.bottom };
-  });
-});
-for (const item of portraitCustomizer) {
-  if (item.height < 8 || item.top < 0 || item.bottom > 915 || item.left < 0 || item.right > 412 || item.bottom > item.panelBottom + 1) {
-    throw new Error(`portrait customizer clipped: ${JSON.stringify(item)}`);
-  }
-}
-await portrait.screenshot({ path: `${out}/portrait-controls.png` });
-await portrait.click("[data-size='1.22']");
-await portrait.click("[data-act=back]");
+const gap = 0;
 
 const landscape = await browser.newPage({
   viewport: { width: 915, height: 412 },
@@ -313,11 +253,8 @@ if (!landscapeFrame.deckHidden) throw new Error("landscape control deck should s
 if (landscapeFrame.canvas.top < -0.5 || landscapeFrame.canvas.bottom > 412.5 || landscapeFrame.canvas.left < -0.5 || landscapeFrame.canvas.right > 915.5) {
   throw new Error(`landscape canvas is cropped: ${JSON.stringify(landscapeFrame.canvas)}`);
 }
-if (Math.abs(landscapeFrame.canvas.height - 412) > 1.5) {
-  throw new Error(`landscape canvas is not height-fitted: ${JSON.stringify(landscapeFrame.canvas)}`);
-}
-if (Math.abs(landscapeFrame.canvas.width / landscapeFrame.canvas.height - 16 / 9) > 0.01) {
-  throw new Error(`landscape canvas distorted: ${JSON.stringify(landscapeFrame.canvas)}`);
+if (Math.abs(landscapeFrame.canvas.height - 412) > 1.5 || Math.abs(landscapeFrame.canvas.width - 915) > 1.5) {
+  throw new Error(`landscape canvas did not fill the screen: ${JSON.stringify(landscapeFrame.canvas)}`);
 }
 const landscapePlayTouch = await landscape.evaluate(() => ({
   hidden: document.querySelector("#touch").hidden,
@@ -362,13 +299,13 @@ await landscape.waitForTimeout(80);
 assertNoOverlap(await controlRects(landscape), "landscape reset", 915, 412);
 await landscape.screenshot({ path: `${out}/landscape-controls.png` });
 
-await portrait.evaluate(() => window.__GS.startStage(1));
-await portrait.waitForTimeout(180);
-const walkPortrait = await portrait.evaluate(() => window.__GS.getState().enemyAnim);
-await portrait.waitForTimeout(240);
-const walkPortraitB = await portrait.evaluate(() => window.__GS.getState().enemyAnim);
-if (!walkPortrait[0] || (walkPortraitB[0].walk === walkPortrait[0].walk && walkPortraitB[0].phase === walkPortrait[0].phase)) {
-  throw new Error(`portrait enemy animation stalled: ${JSON.stringify({ walkPortrait, walkPortraitB })}`);
+await landscape.evaluate(() => window.__GS.startStage(1));
+await landscape.waitForTimeout(180);
+const walkLandscape = await landscape.evaluate(() => window.__GS.getState().enemyAnim);
+await landscape.waitForTimeout(240);
+const walkLandscapeB = await landscape.evaluate(() => window.__GS.getState().enemyAnim);
+if (!walkLandscape[0] || (walkLandscapeB[0].walk === walkLandscape[0].walk && walkLandscapeB[0].phase === walkLandscape[0].phase)) {
+  throw new Error(`landscape enemy animation stalled: ${JSON.stringify({ walkLandscape, walkLandscapeB })}`);
 }
 
 await browser.close();

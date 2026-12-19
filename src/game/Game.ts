@@ -45,7 +45,9 @@ import {
 import { endlessRepairDue, endlessWaveBonus, endlessWaveSpawns } from "./endless";
 import { FLAME_LIFE, FLAME_TELEGRAPH, flameJet, flameReady, slagPulse } from "./flame";
 import { scrapMultiplier } from "./hardMode";
-import { gameplayTouchVisible, portraitShopCanvasCards } from "./layout";
+import { currentPlayfield, gameplayTouchVisible, portraitShopCanvasCards } from "./layout";
+import { craneRailY, hookCable } from "./cables";
+import { enterPlaySurface } from "./phone";
 import {
   absorbShieldHit,
   canDoubleJump,
@@ -340,6 +342,9 @@ export class Game {
   private fallPop = 0;
   private stagePlate = false;
   private stagePlateTimer = 0;
+  private viewW = VIEW_W;
+  private viewH = VIEW_H;
+  private playSurfaceArmed = false;
   private barrels: Barrel[] = [];
   private checkpointsHit = new Set<number>();
   private checkpoint = { x: 90, y: 560 };
@@ -427,7 +432,30 @@ export class Game {
     this.input.bindTouch(touchRoot);
     this.detectTouch();
     canvas.addEventListener("pointerdown", (e) => this.onPointer(e));
+    const unlock = () => { void this.unlockAudio(); };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchend", unlock, { passive: true });
     this.bindAudioLifecycle();
+  }
+
+  private syncView(): void {
+    const field = currentPlayfield();
+    this.viewW = field.w;
+    this.viewH = field.h;
+    if (this.canvas.width !== field.w || this.canvas.height !== field.h) {
+      this.canvas.width = field.w;
+      this.canvas.height = field.h;
+    }
+  }
+
+  private menuShift(): number {
+    return Math.max(0, (this.viewW - VIEW_W) / 2);
+  }
+
+  private armPlaySurface(): void {
+    if (this.playSurfaceArmed) return;
+    this.playSurfaceArmed = true;
+    void enterPlaySurface();
   }
 
   async start(): Promise<void> {
@@ -687,8 +715,10 @@ export class Game {
   private onPointer(e: PointerEvent): void {
     void this.unlockAudio();
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * VIEW_W;
-    const y = ((e.clientY - rect.top) / rect.height) * VIEW_H;
+    this.syncView();
+    let x = ((e.clientX - rect.left) / rect.width) * this.viewW;
+    const y = ((e.clientY - rect.top) / rect.height) * this.viewH;
+    if (this.screen !== "play") x -= this.menuShift();
     if (this.screen === "controls") {
       return;
     } else if (this.screen === "title") {
@@ -766,6 +796,7 @@ export class Game {
 
   private beginFromTitle(): void {
     this.audio.ui();
+    this.armPlaySurface();
     this.startStage(Math.min(this.save.unlockedStage, LAST_STAGE));
   }
 
@@ -834,12 +865,14 @@ export class Game {
   }
 
   startStage(id: number): void {
+    this.armPlaySurface();
     this.endless = false;
     this.bossRush = false;
     this.beginStage(STAGES[id - 1]);
   }
 
   startBossRush(): void {
+    this.armPlaySurface();
     this.endless = false;
     this.bossRush = true;
     this.bossRushIndex = 0;
@@ -855,6 +888,7 @@ export class Game {
   }
 
   startEndless(): void {
+    this.armPlaySurface();
     this.endless = true;
     this.bossRush = false;
     this.endlessWave = 0;
@@ -944,7 +978,8 @@ export class Game {
       : null;
     this.rebuildAnchors();
     this.camera.x = 0;
-    this.camera.y = Math.max(0, stage.height - VIEW_H);
+    this.syncView();
+    this.camera.y = Math.max(0, stage.height - this.viewH);
     this.audio.setTheme(stageTheme(stage.id, false, this.endless));
     this.menuIndex = 0;
   }
@@ -2025,7 +2060,7 @@ export class Game {
     this.latch = null;
     this.fallPop = 1.1;
     this.lastSafe = { x: p.x, y: p.y };
-    this.camera.x = Math.max(0, Math.min(this.stage.width - VIEW_W, p.x + p.w / 2 - VIEW_W * 0.42));
+    this.camera.x = Math.max(0, Math.min(this.stage.width - this.viewW, p.x + p.w / 2 - this.viewW * 0.42));
   }
 
   private stageHealth(): number {
@@ -2177,7 +2212,7 @@ export class Game {
         this.hurt(s.damage);
       }
     }
-    this.shots = this.shots.filter((s) => s.life > 0 && s.x > this.camera.x - 80 && s.x < this.camera.x + VIEW_W + 80);
+    this.shots = this.shots.filter((s) => s.life > 0 && s.x > this.camera.x - 80 && s.x < this.camera.x + this.viewW + 80);
   }
 
   private killEnemy(e: Enemy): void {
@@ -2458,12 +2493,27 @@ export class Game {
 
   private followCamera(): void {
     const p = this.player;
-    const tx = p.x + p.w / 2 - VIEW_W * 0.42;
-    const ty = p.y + p.h / 2 - VIEW_H * 0.58;
+    this.syncView();
+    const tx = p.x + p.w / 2 - this.viewW * 0.42;
+    const ty = p.y + p.h / 2 - this.viewH * 0.58;
     this.camera.x += (tx - this.camera.x) * 0.12;
     this.camera.y += (ty - this.camera.y) * 0.12;
-    this.camera.x = Math.max(0, Math.min(this.stage.width - VIEW_W, this.camera.x));
-    this.camera.y = Math.max(0, Math.min(Math.max(0, this.stage.height - VIEW_H), this.camera.y));
+    this.camera.x = Math.max(0, Math.min(Math.max(0, this.stage.width - this.viewW), this.camera.x));
+    this.camera.y = Math.max(0, Math.min(Math.max(0, this.stage.height - this.viewH), this.camera.y));
+    this.keepHookTargetsVisible();
+  }
+
+  private keepHookTargetsVisible(): void {
+    if (!this.player || !this.stage) return;
+    const p = this.player;
+    const playerFloor = p.y + p.h - this.viewH + 36;
+    let target = this.camera.y;
+    for (const hook of this.stage.hooks) {
+      if (Math.abs(hook.x - (p.x + p.w / 2)) > this.viewW * 0.62) continue;
+      target = Math.min(target, hook.y - 128);
+    }
+    if (target < this.camera.y) this.camera.y = Math.max(0, Math.max(target, playerFloor));
+    this.camera.y = Math.max(0, Math.min(Math.max(0, this.stage.height - this.viewH), this.camera.y));
   }
 
   private burst(x: number, y: number, color: string, n: number): void {
@@ -2500,9 +2550,10 @@ export class Game {
   }
 
   private draw(): void {
+    this.syncView();
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    ctx.clearRect(0, 0, this.viewW, this.viewH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
@@ -2513,24 +2564,47 @@ export class Game {
         this.drawHud();
       }
       this.ctx.fillStyle = "rgba(6, 12, 20, 0.94)";
-      this.ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      this.ctx.fillRect(0, 0, this.viewW, this.viewH);
     } else if (this.screen === "title" || this.screen === "select") this.drawTitle();
-    else if (this.screen === "shop") this.drawShop();
-    else if (this.screen === "audio") this.drawAudio();
+    else if (this.screen === "shop") {
+      this.ctx.fillStyle = "#121820";
+      this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+      this.withMenuShift(() => this.drawShop());
+    } else if (this.screen === "audio") {
+      this.ctx.fillStyle = "#102033";
+      this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+      this.withMenuShift(() => this.drawAudio());
+    }
     else {
       this.drawWorld();
       this.drawHud();
-      if (this.screen === "pause") this.drawPause();
-      if (this.screen === "gameover") this.drawGameOver();
-      if (this.screen === "victory" || this.screen === "rushclear") this.drawVictory();
-      if (this.screen === "clear") this.drawClear();
+      if (this.screen === "pause" || this.screen === "gameover" || this.screen === "victory" || this.screen === "rushclear" || this.screen === "clear") {
+        this.ctx.fillStyle = "rgba(8, 18, 32, 0.72)";
+        this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+      }
+      if (this.screen === "pause") this.withMenuShift(() => this.drawPause());
+      if (this.screen === "gameover") this.withMenuShift(() => this.drawGameOver());
+      if (this.screen === "victory" || this.screen === "rushclear") this.withMenuShift(() => this.drawVictory());
+      if (this.screen === "clear") this.withMenuShift(() => this.drawClear());
     }
+  }
+
+  private withMenuShift(draw: () => void): void {
+    const shift = this.menuShift();
+    if (shift <= 0) {
+      draw();
+      return;
+    }
+    this.ctx.save();
+    this.ctx.translate(shift, 0);
+    draw();
+    this.ctx.restore();
   }
 
   private drawSky(parallaxX: number, parallaxY: number): void {
     const ctx = this.ctx;
     const img = this.stage?.dreadnought ? this.assets.dreadnought : this.stage?.foundry ? this.assets.foundry : this.assets.sky;
-    const scale = Math.max(VIEW_W / img.width, VIEW_H / img.height) * 1.15;
+    const scale = Math.max(this.viewW / img.width, this.viewH / img.height) * 1.15;
     const w = img.width * scale;
     const h = img.height * scale;
     const x = -((parallaxX * 0.25) % w);
@@ -2542,6 +2616,11 @@ export class Game {
   private drawTitle(): void {
     const ctx = this.ctx;
     this.drawSky(this.time * 30, 0);
+    const shift = this.menuShift();
+    if (shift > 0) {
+      ctx.save();
+      ctx.translate(shift, 0);
+    }
     if (this.screen !== "select") {
       ctx.drawImage(this.assets.heroSwing, 70, 250, 250, 290);
       ctx.drawImage(this.assets.boss, 900, 280, 250, 300);
@@ -2587,6 +2666,7 @@ export class Game {
       const selectHint = menuHint("select", this.touchUi(), this.hintLabels(), this.resetArmed);
       if (selectHint) this.outlined(selectHint, VIEW_W / 2, 690, 16, "#ffffff");
     }
+    if (shift > 0) ctx.restore();
   }
 
   private drawWorld(): void {
@@ -2605,6 +2685,7 @@ export class Game {
     }
 
     for (const plat of this.stage.platforms) this.drawGirder(plat.x, plat.y, plat.w, plat.h, Boolean(this.stage.foundry));
+    this.drawCraneRail();
     for (const hook of this.stage.hooks) this.drawHook(hook.x, hook.y);
     for (const c of this.crushers) {
       ctx.fillStyle = "#2b3340";
@@ -2698,34 +2779,34 @@ export class Game {
     ctx.restore();
 
     if (this.checkpointPop > 0 && this.screen === "play") {
-      this.outlined("CHECKPOINT!", VIEW_W / 2, 120, 32, "#7dffb3");
+      this.outlined("CHECKPOINT!", this.viewW / 2, 120, 32, "#7dffb3");
     }
     if (this.empFlash > 0 && this.screen === "play") {
-      this.outlined("EMP SLAM!", VIEW_W / 2, 156, 30, "#7af6ff");
+      this.outlined("EMP SLAM!", this.viewW / 2, 156, 30, "#7af6ff");
     }
     if (this.kickFlash > 0 && this.screen === "play") {
-      this.outlined("SWING KICK!", VIEW_W / 2, 156, 28, "#ffe27a");
+      this.outlined("SWING KICK!", this.viewW / 2, 156, 28, "#ffe27a");
     }
     if (this.comboPop > 0 && this.screen === "play") {
       const call = comboCallout(this.combo.count);
-      if (call) this.outlined(call, VIEW_W / 2, 188, 30, "#ffbf2e");
+      if (call) this.outlined(call, this.viewW / 2, 188, 30, "#ffbf2e");
     }
     if (this.cachePop > 0 && this.screen === "play") {
-      this.outlined("SECRET CACHE!", VIEW_W / 2, 220, 28, "#ffe27a");
+      this.outlined("SECRET CACHE!", this.viewW / 2, 220, 28, "#ffe27a");
     }
     if (this.endless && this.waveBreak > 0 && this.screen === "play") {
-      this.outlined(`WAVE ${this.endlessWave}`, VIEW_W / 2, 120, 32, "#ffe27a");
+      this.outlined(`WAVE ${this.endlessWave}`, this.viewW / 2, 120, 32, "#ffe27a");
     }
 
     if (this.hintTimer > 0 && this.screen === "play") {
       const playHint = menuHint("play", this.touchUi(), this.hintLabels());
-      if (playHint) this.outlined(playHint, VIEW_W / 2, 86, 20, "#ffffff");
+      if (playHint) this.outlined(playHint, this.viewW / 2, 108, 20, "#ffffff");
     }
     if (this.grappleTipTimer > 0 && this.screen === "play") {
-      this.outlined(grappleTip(this.touchUi()), VIEW_W / 2, 118, 20, "#7af6ff");
+      this.outlined(grappleTip(this.touchUi()), this.viewW / 2, 138, 20, "#7af6ff");
     }
     if (this.fallPop > 0 && this.screen === "play") {
-      this.outlined("BACK ON THE PLATFORM", VIEW_W / 2, 154, 22, "#7dffb3");
+      this.outlined("BACK ON THE PLATFORM", this.viewW / 2, 154, 22, "#7dffb3");
     }
   }
 
@@ -2747,14 +2828,51 @@ export class Game {
     ctx.restore();
   }
 
+  private drawCraneRail(): void {
+    const ctx = this.ctx;
+    const y = craneRailY(this.camera.y);
+    const x = this.camera.x - 20;
+    const w = this.viewW + 40;
+    ctx.fillStyle = "#142033";
+    ctx.fillRect(x, y - 12, w, 24);
+    ctx.fillStyle = "#f0b429";
+    ctx.fillRect(x, y - 7, w, 14);
+    ctx.fillStyle = "#ffe27a";
+    ctx.fillRect(x, y - 7, w, 4);
+    for (let px = Math.floor(x / 48) * 48; px < x + w; px += 48) {
+      ctx.fillStyle = "#142033";
+      ctx.fillRect(px, y - 10, 7, 20);
+    }
+  }
+
   private drawHook(x: number, y: number): void {
     const ctx = this.ctx;
-    ctx.strokeStyle = "#2b3340";
-    ctx.lineWidth = 5;
+    const cable = hookCable(x, y, this.camera.y);
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 12;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(x, y - 70);
-    ctx.lineTo(x, y);
+    ctx.moveTo(cable.x, cable.top);
+    ctx.lineTo(cable.x, cable.bottom);
     ctx.stroke();
+    ctx.strokeStyle = "#c5ced8";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cable.x, cable.top);
+    ctx.lineTo(cable.x, cable.bottom);
+    ctx.stroke();
+    for (let linkY = cable.top + 10; linkY < cable.bottom - 8; linkY += 16) {
+      ctx.fillStyle = "#142033";
+      ctx.fillRect(cable.x - 7, linkY, 14, 8);
+      ctx.fillStyle = "#e7edf4";
+      ctx.fillRect(cable.x - 4, linkY + 2, 8, 4);
+    }
+    ctx.fillStyle = "#142033";
+    ctx.fillRect(cable.x - 16, cable.top - 10, 32, 18);
+    ctx.fillStyle = "#8aa0b8";
+    ctx.fillRect(cable.x - 11, cable.top - 6, 22, 10);
+    ctx.fillStyle = "#ffe27a";
+    ctx.fillRect(cable.x - 11, cable.top - 6, 22, 3);
     ctx.drawImage(this.assets.hook, x - 28, y - 8, 56, 78);
   }
 
@@ -3304,7 +3422,7 @@ export class Game {
   private drawHud(): void {
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(12, 28, 48, 0.55)";
-    ctx.fillRect(0, 0, VIEW_W, 54);
+    ctx.fillRect(0, 0, this.viewW, 54);
     this.outlined(this.stage.name, 24, 34, 22, "#ffffff", "left");
     for (let i = 0; i < this.stageHealth(); i++) {
       ctx.fillStyle = i < this.player.hp ? "#ff5a4a" : "#314257";
@@ -3547,6 +3665,9 @@ export class Game {
       getState: () => ({
         screen: this.screen,
         stage: this.stage?.id ?? 0,
+        view: { w: this.viewW, h: this.viewH },
+        camera: { ...this.camera },
+        hooks: this.stage?.hooks.map((hook) => ({ ...hook })) ?? [],
         player: this.player ? { ...this.player } : null,
         pose: this.player
           ? selectHeroPose({
@@ -3711,8 +3832,10 @@ export class Game {
         this.player.y = y;
         this.player.vx = 0;
         this.player.vy = 0;
-        this.camera.x = Math.max(0, Math.min(this.stage.width - VIEW_W, x + this.player.w / 2 - VIEW_W * 0.42));
+        this.syncView();
+        this.camera.x = Math.max(0, Math.min(Math.max(0, this.stage.width - this.viewW), x + this.player.w / 2 - this.viewW * 0.42));
         this.camera.y = Math.max(0, Math.min(Math.max(0, this.stage.height - VIEW_H), y + this.player.h / 2 - VIEW_H * 0.58));
+        this.keepHookTargetsVisible();
       },
     };
     (window as unknown as { __GS: typeof api }).__GS = api;

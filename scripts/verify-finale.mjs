@@ -154,10 +154,21 @@ async function checkViewport(name, viewport, touch) {
     await assertNoKeyboardHints(page, `${name} title`);
   }
 
+  if (name === "portrait") {
+    const prompt = await page.evaluate(() => {
+      const el = document.querySelector("#rotate-prompt");
+      return { hidden: el.hidden, text: el.textContent, rotate: document.body.dataset.rotate };
+    });
+    if (prompt.hidden || prompt.rotate !== "1" || !prompt.text.includes("Rotate your phone")) {
+      throw new Error(`portrait rotate prompt missing: ${JSON.stringify(prompt)}`);
+    }
+    await page.screenshot({ path: `${out}/portrait-rotate.png` });
+    await page.close();
+    return;
+  }
+
   if (name === "desktop") {
     await clickCanvas(page, 175, 292);
-  } else if (name === "portrait") {
-    await page.click("#menu-deck [data-menu=bossrush]");
   } else {
     await page.evaluate(() => window.__GS.startBossRush());
   }

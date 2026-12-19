@@ -12,7 +12,7 @@ import {
   type ControlSettings,
   type TouchId,
 } from "./controls";
-import { applyViewFrame, placeTouchControls, viewLayout } from "./layout";
+import { applyViewFrame, placeTouchControls, readSafeInsets, viewLayout } from "./layout";
 
 const TOUCH_IDS: TouchId[] = ["stick", "jump", "grapple", "fire", "crouch", "pause"];
 
@@ -33,7 +33,10 @@ export class ControlsUi {
     this.render();
     this.applyLayout(this.settings);
     this.bindDrag();
-    window.addEventListener("resize", () => this.applyLayout(this.draftOpen() ? this.draft : this.settings));
+    const relayout = () => this.applyLayout(this.draftOpen() ? this.draft : this.settings);
+    window.addEventListener("resize", relayout);
+    window.addEventListener("orientationchange", relayout);
+    window.visualViewport?.addEventListener("resize", relayout);
   }
 
   current(): ControlSettings {
@@ -104,7 +107,7 @@ export class ControlsUi {
     const deck = document.querySelector<HTMLElement>("#control-deck");
     if (canvas) applyViewFrame(canvas, deck);
     const bounds = app.getBoundingClientRect();
-    const layout = viewLayout(bounds.width || window.innerWidth, bounds.height || window.innerHeight);
+    const layout = viewLayout(bounds.width || window.innerWidth, bounds.height || window.innerHeight, readSafeInsets());
     const placed = placeTouchControls(settings, layout);
     this.touchRoot.style.opacity = String(settings.touch.opacity);
     for (const control of placed) {

@@ -18,7 +18,14 @@
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
+    <div id="safe-probe" aria-hidden="true"></div>
     <div id="app">
+      <div id="rotate-prompt" hidden>
+        <div class="phone-rotate" aria-hidden="true">
+          <div class="phone-body"></div>
+        </div>
+        <p>Rotate your phone to landscape</p>
+      </div>
       <canvas id="game" width="1280" height="720" aria-label="Grapple Scrapper"></canvas>
       <div id="control-deck" hidden></div>
       <div id="menu-deck" hidden></div>

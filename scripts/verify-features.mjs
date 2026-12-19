@@ -306,26 +306,14 @@ await portrait.evaluate(() => {
   window.__GS.resetSave();
 });
 await touchHidden(portrait, "portrait title");
-await clickCanvas(portrait, 640, 404);
-await portrait.waitForTimeout(120);
-state = await portrait.evaluate(() => window.__GS.getState());
-if (state.screen !== "select") throw new Error(`portrait stage select failed: ${state.screen}`);
-await touchHidden(portrait, "portrait stage select");
-await portrait.screenshot({ path: `${out}/portrait-select.png` });
-await portrait.evaluate(() => window.__GS.startStage(1));
-await portrait.waitForTimeout(200);
-await portrait.keyboard.press("Escape");
-await portrait.waitForTimeout(80);
-state = await portrait.evaluate(() => window.__GS.getState());
-if (state.screen !== "pause") throw new Error(`portrait pause failed: ${state.screen}`);
-await touchHidden(portrait, "portrait pause");
-const portraitFrame = await portrait.evaluate(() => {
-  const canvas = document.querySelector("#game").getBoundingClientRect();
-  return { top: canvas.top, width: canvas.width, height: canvas.height, layout: document.body.dataset.layout };
+const portraitPrompt = await portrait.evaluate(() => {
+  const el = document.querySelector("#rotate-prompt");
+  return { hidden: el.hidden, text: el.textContent, rotate: document.body.dataset.rotate, layout: document.body.dataset.layout };
 });
-if (portraitFrame.layout !== "portrait" || Math.abs(portraitFrame.top) > 1 || Math.abs(portraitFrame.width - 412) > 1) {
-  throw new Error(`portrait layout drifted: ${JSON.stringify(portraitFrame)}`);
+if (portraitPrompt.hidden || portraitPrompt.rotate !== "1" || portraitPrompt.layout !== "portrait" || !portraitPrompt.text.includes("Rotate your phone")) {
+  throw new Error(`portrait rotate prompt missing: ${JSON.stringify(portraitPrompt)}`);
 }
+await portrait.screenshot({ path: `${out}/portrait-rotate.png` });
 
 const landscape = await browser.newPage({
   viewport: { width: 915, height: 412 },
@@ -357,7 +345,7 @@ if (landscapeFrame.layout !== "landscape") throw new Error(`expected landscape, 
 if (landscapeFrame.box.top < -0.5 || landscapeFrame.box.bottom > 412.5 || landscapeFrame.box.left < -0.5 || landscapeFrame.box.right > 915.5) {
   throw new Error(`landscape canvas cropped: ${JSON.stringify(landscapeFrame.box)}`);
 }
-if (Math.abs(landscapeFrame.box.height - 412) > 1.5) {
+if (Math.abs(landscapeFrame.box.height - 412) > 1.5 || Math.abs(landscapeFrame.box.width - 915) > 1.5) {
   throw new Error(`landscape HUD canvas is not fully fitted: ${JSON.stringify(landscapeFrame.box)}`);
 }
 if (landscapeFrame.hud[3] < 200) {
@@ -381,16 +369,16 @@ if (Math.abs(state.player.x - 2860) > 8 || state.hp !== 6) {
   throw new Error(`landscape checkpoint respawn failed: ${JSON.stringify(state.player)}`);
 }
 
-await portrait.evaluate(() => {
+await landscape.evaluate(() => {
   window.__GS.startStage(1);
   window.__GS.quietEnemies();
   window.__GS.magnetPull();
   window.__GS.shootBarrel();
   window.__GS.forceKick();
 });
-await portrait.waitForTimeout(200);
-state = await portrait.evaluate(() => window.__GS.getState());
-if (state.screen !== "play") throw new Error("portrait tricks left play");
+await landscape.waitForTimeout(200);
+state = await landscape.evaluate(() => window.__GS.getState());
+if (state.screen !== "play") throw new Error("landscape tricks left play");
 
 await browser.close();
 server.close();

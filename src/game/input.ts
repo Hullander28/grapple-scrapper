@@ -130,6 +130,7 @@ export class Input {
 
     stick.addEventListener("pointerdown", (e) => {
       if (this.editingTouch) return;
+      e.preventDefault();
       stick.setPointerCapture(e.pointerId);
       onStick(e);
     });

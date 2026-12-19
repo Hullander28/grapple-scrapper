@@ -9,12 +9,41 @@ export interface RectBox {
   h: number;
 }
 
+export interface SafeInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface ViewLayout {
   mode: LayoutMode;
   width: number;
   height: number;
   game: RectBox;
   deckTop: number;
+  rotatePrompt: boolean;
+  playfield: { w: number; h: number };
+}
+
+const NO_INSETS: SafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+let playfield = { w: 1280, h: 720 };
+
+export function currentPlayfield(): { w: number; h: number } {
+  return playfield;
+}
+
+export function readSafeInsets(): SafeInsets {
+  if (typeof document === "undefined") return { ...NO_INSETS };
+  const probe = document.getElementById("safe-probe");
+  if (!probe) return { ...NO_INSETS };
+  const style = getComputedStyle(probe);
+  return {
+    top: parseFloat(style.paddingTop) || 0,
+    right: parseFloat(style.paddingRight) || 0,
+    bottom: parseFloat(style.paddingBottom) || 0,
+    left: parseFloat(style.paddingLeft) || 0,
+  };
 }
 
 export interface PlacedControl {
@@ -32,7 +61,7 @@ export function layoutMode(width: number, height: number): LayoutMode {
   return "desktop";
 }
 
-export function viewLayout(width: number, height: number): ViewLayout {
+export function viewLayout(width: number, height: number, insets: SafeInsets = NO_INSETS): ViewLayout {
   const mode = layoutMode(width, height);
   if (mode === "portrait") {
     const gameH = width * 9 / 16;
@@ -42,18 +71,26 @@ export function viewLayout(width: number, height: number): ViewLayout {
       height,
       game: { x: 0, y: 0, w: width, h: gameH },
       deckTop: gameH,
+      rotatePrompt: true,
+      playfield: { w: 1280, h: 720 },
     };
   }
   if (mode === "landscape") {
-    const scale = Math.min(width / 16, height / 9);
-    const gameW = 16 * scale;
-    const gameH = 9 * scale;
+    const game = {
+      x: insets.left,
+      y: insets.top,
+      w: Math.max(1, width - insets.left - insets.right),
+      h: Math.max(1, height - insets.top - insets.bottom),
+    };
+    const aspect = game.w / game.h;
     return {
       mode,
       width,
       height,
-      game: { x: (width - gameW) / 2, y: (height - gameH) / 2, w: gameW, h: gameH },
+      game,
       deckTop: 0,
+      rotatePrompt: false,
+      playfield: { w: Math.max(1280, Math.round(720 * aspect)), h: 720 },
     };
   }
   const scale = Math.min(width / 16, height / 9);
@@ -65,6 +102,8 @@ export function viewLayout(width: number, height: number): ViewLayout {
     height,
     game: { x: (width - gameW) / 2, y: (height - gameH) / 2, w: gameW, h: gameH },
     deckTop: 0,
+    rotatePrompt: false,
+    playfield: { w: 1280, h: 720 },
   };
 }
 
@@ -125,6 +164,20 @@ export function portraitShopCanvasCards(layout: string): boolean {
   return layout !== "portrait";
 }
 
+export function landscapeFitScale(layout: ViewLayout, scale: number): number {
+  let fitted = scale;
+  for (let i = 0; i < 3; i++) {
+    const sizes = touchSizes("landscape", fitted);
+    const hudBottom = layout.game.y + layout.game.h * (54 / 720);
+    const topLimit = hudBottom + sizes.pause + 18;
+    const available = Math.max(96, layout.game.y + layout.game.h - 10 - topLimit);
+    const needed = sizes.fire + sizes.grapple + sizes.crouch + sizes.jump + 24;
+    if (needed <= available) return fitted;
+    fitted = Math.max(0.72, fitted * (available / needed));
+  }
+  return fitted;
+}
+
 export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, number> {
   const bases: Record<TouchId, number> = mode === "desktop"
     ? { stick: 148, jump: 92, crouch: 84, grapple: 118, fire: 96, pause: 52 }
@@ -170,13 +223,13 @@ function landscapePoints(layout: ViewLayout, scale: number): Record<TouchId, Tou
   const sizes = touchSizes("landscape", scale);
   const points = {} as Record<TouchId, TouchPoint>;
   const leftRoom = Math.max(layout.game.x, sizes.stick + 8);
-  const rightRoom = Math.max(layout.width - (layout.game.x + layout.game.w), sizes.grapple + 8);
-  const stickX = clamp(leftRoom / 2, sizes.stick / 2 + 4, layout.width - sizes.stick / 2 - 4);
+  const rightRoom = Math.max(layout.width - (layout.game.x + layout.game.w), sizes.grapple + 16);
+  const stickX = clamp(leftRoom / 2, sizes.stick / 2 + 8, layout.width - sizes.stick / 2 - 8);
   points.stick = {
     x: stickX / layout.width,
     y: (layout.height - sizes.stick / 2 - 14) / layout.height,
   };
-  const rightX = clamp(layout.width - rightRoom / 2, sizes.grapple / 2 + 4, layout.width - sizes.grapple / 2 - 4);
+  const rightX = clamp(layout.width - rightRoom / 2, sizes.grapple / 2 + 8, layout.width - sizes.grapple / 2 - 8);
   const stack: TouchId[] = ["fire", "grapple", "crouch", "jump"];
   let cursor = layout.height - 10;
   for (const id of stack) {
@@ -187,9 +240,10 @@ function landscapePoints(layout: ViewLayout, scale: number): Record<TouchId, Tou
     };
     cursor -= sizes[id] / 2 + 8;
   }
+  const hudBottom = layout.game.y + layout.game.h * (54 / 720);
   points.pause = {
     x: clamp(rightX, sizes.pause / 2 + 4, layout.width - sizes.pause / 2 - 4) / layout.width,
-    y: (sizes.pause / 2 + 10) / layout.height,
+    y: (hudBottom + sizes.pause / 2 + 8) / layout.height,
   };
   return points;
 }
@@ -202,9 +256,26 @@ export function usesDefaultTouch(settings: ControlSettings): boolean {
   });
 }
 
+function clampLandscapeControls(controls: PlacedControl[], layout: ViewLayout): PlacedControl[] {
+  const hudBottom = layout.game.y + layout.game.h * (54 / 720);
+  return controls.map((control) => {
+    const radius = control.size / 2;
+    return {
+      ...control,
+      x: clamp(control.x, layout.game.x + radius + 4, layout.game.x + layout.game.w - radius - 4),
+      y: clamp(
+        control.y,
+        Math.max(layout.game.y + radius + 4, control.id === "pause" ? hudBottom + radius + 4 : layout.game.y + radius + 4),
+        layout.game.y + layout.game.h - radius - 4,
+      ),
+    };
+  });
+}
+
 export function placeTouchControls(settings: ControlSettings, layout: ViewLayout): PlacedControl[] {
-  const sizes = touchSizes(layout.mode, settings.touch.size);
-  const source = usesDefaultTouch(settings) ? defaultPoints(layout.mode, layout, settings.touch.size) : settings.touch.positions;
+  const scale = layout.mode === "landscape" ? landscapeFitScale(layout, settings.touch.size) : settings.touch.size;
+  const sizes = touchSizes(layout.mode, scale);
+  const source = usesDefaultTouch(settings) ? defaultPoints(layout.mode, layout, scale) : settings.touch.positions;
   const placed = TOUCH_IDS.map((id) => {
     const point = source[id];
     const x = settings.touch.leftHanded ? 1 - point.x : point.x;
@@ -215,7 +286,11 @@ export function placeTouchControls(settings: ControlSettings, layout: ViewLayout
       size: sizes[id],
     };
   });
-  return separateControls(placed, layout);
+  let separated = separateControls(placed, layout);
+  if (layout.mode !== "landscape") return separated;
+  separated = clampLandscapeControls(separated, layout);
+  separated = separateControls(separated, layout);
+  return clampLandscapeControls(separated, layout);
 }
 
 export function separateControls(controls: PlacedControl[], layout: ViewLayout): PlacedControl[] {
@@ -266,7 +341,12 @@ function clamp(value: number, min: number, max: number): number {
 export function applyViewFrame(canvas: HTMLCanvasElement, deck: HTMLElement | null): ViewLayout {
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const layout = viewLayout(width, height);
+  const layout = viewLayout(width, height, readSafeInsets());
+  playfield = layout.playfield;
+  if (canvas.width !== layout.playfield.w || canvas.height !== layout.playfield.h) {
+    canvas.width = layout.playfield.w;
+    canvas.height = layout.playfield.h;
+  }
   canvas.style.position = "absolute";
   canvas.style.left = `${layout.game.x}px`;
   canvas.style.top = `${layout.game.y}px`;
@@ -274,12 +354,14 @@ export function applyViewFrame(canvas: HTMLCanvasElement, deck: HTMLElement | nu
   canvas.style.height = `${layout.game.h}px`;
   canvas.style.margin = "0";
   if (deck) {
-    const portrait = layout.mode === "portrait";
-    deck.hidden = !portrait;
+    deck.hidden = true;
     deck.style.top = `${layout.deckTop}px`;
     deck.style.height = `${Math.max(0, height - layout.deckTop)}px`;
   }
+  const prompt = document.getElementById("rotate-prompt");
+  if (prompt) prompt.hidden = !layout.rotatePrompt;
   document.body.dataset.layout = layout.mode;
+  document.body.dataset.rotate = layout.rotatePrompt ? "1" : "0";
   const inset = layout.mode === "landscape" ? layout.game.x + 8 : 12;
   document.documentElement.style.setProperty("--controls-inset", `${inset}px`);
   document.documentElement.style.setProperty("--controls-panel-width", `${controlsPanelRect(layout).w}px`);
