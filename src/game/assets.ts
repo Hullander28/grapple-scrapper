@@ -1,6 +1,7 @@
 export interface GameAssets {
   heroIdle: HTMLImageElement;
   heroRun: HTMLImageElement;
+  heroRunFrames: HTMLImageElement[];
   heroSwing: HTMLImageElement;
   heroFire: HTMLImageElement;
   heroCrouch: HTMLImageElement;
@@ -20,7 +21,7 @@ export interface GameAssets {
   shop: HTMLImageElement;
 }
 
-const FILES: Record<keyof GameAssets, string> = {
+const FILES: Record<Exclude<keyof GameAssets, "heroRunFrames">, string> = {
   heroIdle: "hero_idle.png",
   heroRun: "hero_run.png",
   heroSwing: "hero_swing.png",
@@ -53,10 +54,14 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 export async function loadAssets(): Promise<GameAssets> {
   const entries = await Promise.all(
-    (Object.keys(FILES) as (keyof GameAssets)[]).map(async (key) => {
+    (Object.keys(FILES) as (keyof typeof FILES)[]).map(async (key) => {
       const img = await loadImage(`./assets/${FILES[key]}`);
       return [key, img] as const;
     }),
   );
-  return Object.fromEntries(entries) as unknown as GameAssets;
+  const assets = Object.fromEntries(entries) as unknown as GameAssets;
+  assets.heroRunFrames = await Promise.all(
+    [0, 1, 2, 3, 4, 5].map((index) => loadImage(`./assets/hero_run_${index}.png`)),
+  );
+  return assets;
 }

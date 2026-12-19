@@ -19,7 +19,7 @@ npm run dev
 ## Scripts
 
 - `npm run build` — typecheck and production build
-- `npm test` — grapple, jump, crouch, and control remap tests
+- `npm test` — grapple, jump, crouch, run animation, and control remap tests
 
 ## GitHub Pages
 

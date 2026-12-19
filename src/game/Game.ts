@@ -2,6 +2,13 @@ import { loadAssets, type GameAssets } from "./assets";
 import { AudioBus } from "./audio";
 import { ControlsUi } from "./controlsUi";
 import { canStand, CROUCH_H, STAND_H, STAND_W, standingShotY } from "./crouch";
+import {
+  advanceRunDistance,
+  isPlantFrame,
+  isRunMoving,
+  runFrameIndex,
+  selectHeroPose,
+} from "./run";
 import { Input, type InputState } from "./input";
 import { STAGES, type StageDef } from "./levels";
 import {
@@ -173,6 +180,8 @@ export class Game {
   private hintTimer = 0;
   private latchGrace = 0;
   private jumpMemory: JumpMemory = createJumpMemory();
+  private runDistance = 0;
+  private runFrame = 0;
   private prevFeet = 0;
   private departPlat: Rect | null = null;
   private shopFromStage = 1;
@@ -367,6 +376,8 @@ export class Game {
     this.stage = stage;
     this.screen = "play";
     this.jumpMemory = createJumpMemory();
+    this.runDistance = 0;
+    this.runFrame = 0;
     this.audio.setHeld(false);
     void this.audio.unlock();
     this.player = {
@@ -557,6 +568,7 @@ export class Game {
     else this.updateFreeMove(input, dt);
 
     if (input.firePressed) this.tryFire();
+    this.updateRun(dt);
 
     this.updateEnemies(dt);
     this.updateBoss(dt);
@@ -919,6 +931,34 @@ export class Game {
     p.h = STAND_H;
     p.y = feet - p.h;
     p.crouching = false;
+  }
+
+  private updateRun(dt: number): void {
+    const p = this.player;
+    const grappling = this.grappleMode === "swing" || this.grappleMode === "pull";
+    const moving = isRunMoving(p.onGround, p.crouching, grappling, p.vx);
+    const previous = this.runFrame;
+    this.runDistance = advanceRunDistance(this.runDistance, p.vx, dt, moving);
+    this.runFrame = runFrameIndex(this.runDistance);
+    if (moving && this.runFrame !== previous && isPlantFrame(this.runFrame)) this.footDust();
+  }
+
+  private footDust(): void {
+    const p = this.player;
+    const x = p.x + p.w / 2 - p.facing * 10;
+    const y = p.y + p.h - 2;
+    for (let i = 0; i < 4; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 3,
+        vx: -p.facing * (20 + Math.random() * 50) + (Math.random() - 0.5) * 20,
+        vy: -20 - Math.random() * 40,
+        life: 0.18 + Math.random() * 0.12,
+        max: 0.3,
+        color: i % 2 === 0 ? "#e7d3a1" : "#c4b48a",
+        size: 3 + Math.random() * 3,
+      });
+    }
   }
 
   private performJump(): void {
@@ -1483,17 +1523,50 @@ export class Game {
       this.ctx.strokeRect(p.x - 8, p.y - 6, p.w + 16, p.h + 10);
       this.ctx.restore();
     }
+    const grappling = this.grappleMode === "swing" || this.grappleMode === "pull";
+    const pose = selectHeroPose({
+      onGround: p.onGround,
+      crouching: p.crouching,
+      grappling,
+      vx: p.vx,
+      firing: p.fireFlash > 0.08,
+    });
     let img = this.assets.heroIdle;
-    if (this.grappleMode === "swing" || this.grappleMode === "pull" || !p.onGround) img = this.assets.heroSwing;
-    else if (p.crouching) img = p.fireFlash > 0.08 ? this.assets.heroCrouchFire : this.assets.heroCrouch;
-    else if (Math.abs(p.vx) > 30) img = this.assets.heroRun;
-    if (!p.crouching && p.fireFlash > 0.08) img = this.assets.heroFire;
-    const dw = img === this.assets.heroFire || img === this.assets.heroCrouchFire ? 128 : img === this.assets.heroSwing ? 108 : 92;
-    const dh = dw * (img.height / img.width);
+    if (pose === "air") img = this.assets.heroSwing;
+    else if (pose === "crouch") img = this.assets.heroCrouch;
+    else if (pose === "crouchFire") img = this.assets.heroCrouchFire;
+    else if (pose === "run") img = this.assets.heroRunFrames[this.runFrame] ?? this.assets.heroRun;
+    else if (pose === "fire") img = this.assets.heroFire;
+    const dh = pose === "run" ? 118 : undefined;
+    const dw = pose === "run" && dh
+      ? dh * (img.width / img.height)
+      : img === this.assets.heroFire || img === this.assets.heroCrouchFire ? 128 : img === this.assets.heroSwing ? 108 : 92;
+    const drawH = dh ?? dw * (img.height / img.width);
     const dx = p.x + p.w / 2 - dw / 2;
-    const dy = p.y + p.h - dh + 4;
-    this.drawSprite(img, dx, dy, dw, dh, p.facing < 0, p.hurtFlash > 0);
+    const dy = p.y + p.h - drawH + 4;
+    this.drawSprite(img, dx, dy, dw, drawH, p.facing < 0, p.hurtFlash > 0);
+    if (pose === "run" && p.fireFlash > 0.04) this.drawRunMuzzle(dx, dy, dw, drawH, p.facing < 0);
     if (p.holdingScrap) this.ctx.drawImage(this.assets.bolt, p.x + p.w / 2 - 12, p.y - 8, 24, 30);
+  }
+
+  private drawRunMuzzle(dx: number, dy: number, dw: number, dh: number, flip: boolean): void {
+    const ctx = this.ctx;
+    const mx = flip ? dx + dw * 0.12 : dx + dw * 0.88;
+    const my = dy + dh * 0.48;
+    const dir = flip ? -1 : 1;
+    ctx.save();
+    ctx.fillStyle = "#fff6c2";
+    ctx.strokeStyle = "#142033";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(mx + dir * 16, my, 22, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#7af6ff";
+    ctx.beginPath();
+    ctx.ellipse(mx + dir * 8, my, 10, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawSprite(
@@ -1762,6 +1835,17 @@ export class Game {
         screen: this.screen,
         stage: this.stage?.id ?? 0,
         player: this.player ? { ...this.player } : null,
+        pose: this.player
+          ? selectHeroPose({
+              onGround: this.player.onGround,
+              crouching: this.player.crouching,
+              grappling: this.grappleMode === "swing" || this.grappleMode === "pull",
+              vx: this.player.vx,
+              firing: this.player.fireFlash > 0.08,
+            })
+          : null,
+        runFrame: this.runFrame,
+        runDistance: this.runDistance,
         hurtbox: this.player ? this.playerRect() : null,
         shots: this.shots.map((shot) => ({ ...shot })),
         controls: this.controlsUi.current(),
