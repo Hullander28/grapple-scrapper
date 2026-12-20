@@ -1,4 +1,4 @@
-const CACHE = "grapple-scrapper-v12";
+const CACHE = "grapple-scrapper-v13";
 const PRECACHE = [
   "./",
   "./index.html",
