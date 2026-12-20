@@ -25,6 +25,8 @@ export class ControlsUi {
   private listenKind: "key" | "pad" = "key";
   private tab: "touch" | "keys" | "pad" = "touch";
   private onClose: ((saved: boolean) => void) | null = null;
+  private suppressOpenGesture = false;
+  private touchActivated = false;
   onListen: ((listening: boolean, kind: "key" | "pad") => void) | null = null;
 
   constructor(root: HTMLElement, touchRoot: HTMLElement) {
@@ -52,6 +54,17 @@ export class ControlsUi {
     this.render();
     this.applyLayout(this.draft);
     this.onListen?.(false, "key");
+    this.suppressOpenGesture = true;
+    const release = () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.setTimeout(() => {
+        this.suppressOpenGesture = false;
+      }, 0);
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.setTimeout(release, 400);
   }
 
   close(saved: boolean): void {
@@ -121,6 +134,7 @@ export class ControlsUi {
       el.style.transform = "translate(-50%, -50%)";
       el.style.right = "auto";
       el.style.bottom = "auto";
+      if (control.id !== "stick") fitButtonLabel(el, control.size);
     }
   }
 
@@ -151,7 +165,7 @@ export class ControlsUi {
       </div>
     `;
     this.root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => {
-      button.addEventListener("click", () => {
+      this.onButton(button, () => {
         this.tab = button.dataset.tab as "touch" | "keys" | "pad";
         this.listening = null;
         this.render();
@@ -159,17 +173,21 @@ export class ControlsUi {
       });
     });
     this.root.querySelectorAll<HTMLButtonElement>("[data-bind]").forEach((button) => {
-      button.addEventListener("click", () => {
+      this.onButton(button, () => {
         this.listening = button.dataset.bind as ActionId;
         this.listenKind = button.dataset.kind === "pad" ? "pad" : "key";
         this.render();
         this.onListen?.(true, this.listenKind);
       });
     });
-    this.root.querySelector("[data-act=save]")?.addEventListener("click", () => this.save());
-    this.root.querySelector("[data-act=reset]")?.addEventListener("click", () => this.reset());
-    this.root.querySelector("[data-act=back]")?.addEventListener("click", () => this.close(false));
-    this.root.querySelector("#hand-toggle")?.addEventListener("click", () => {
+    const save = this.root.querySelector<HTMLButtonElement>("[data-act=save]");
+    const reset = this.root.querySelector<HTMLButtonElement>("[data-act=reset]");
+    const back = this.root.querySelector<HTMLButtonElement>("[data-act=back]");
+    const hand = this.root.querySelector<HTMLButtonElement>("#hand-toggle");
+    if (save) this.onButton(save, () => this.save());
+    if (reset) this.onButton(reset, () => this.reset());
+    if (back) this.onButton(back, () => this.close(false));
+    if (hand) this.onButton(hand, () => {
       this.draft.touch.leftHanded = !this.draft.touch.leftHanded;
       this.applyLayout(this.draft);
       this.render();
@@ -187,11 +205,30 @@ export class ControlsUi {
       this.applyLayout(this.draft);
     });
     this.root.querySelectorAll<HTMLButtonElement>("[data-size]").forEach((button) => {
-      button.addEventListener("click", () => {
+      this.onButton(button, () => {
         this.draft.touch.size = Number(button.dataset.size);
         this.applyLayout(this.draft);
         this.render();
       });
+    });
+  }
+
+  private onButton(button: HTMLButtonElement, action: () => void): void {
+    const run = () => {
+      if (this.suppressOpenGesture) return;
+      action();
+    };
+    button.addEventListener("pointerup", (event) => {
+      if (event.pointerType !== "touch") return;
+      this.touchActivated = true;
+      run();
+      window.setTimeout(() => {
+        this.touchActivated = false;
+      }, 0);
+    });
+    button.addEventListener("click", () => {
+      if (this.touchActivated) return;
+      run();
     });
   }
 
@@ -277,4 +314,17 @@ function sizeName(size: number): string {
   if (size < 0.9) return "SMALL";
   if (size > 1.1) return "LARGE";
   return "MEDIUM";
+}
+
+function fitButtonLabel(el: HTMLElement, size: number): void {
+  const label = (el.textContent || "").trim();
+  const chars = Math.max(2, label.length);
+  const usable = Math.max(16, size - 16);
+  const font = Math.max(11, Math.min(size * 0.26, usable / (chars * 0.7)));
+  el.style.fontSize = `${Math.floor(font)}px`;
+  el.style.letterSpacing = "0";
+  el.style.lineHeight = "1";
+  el.style.padding = "0 2px";
+  el.style.whiteSpace = "nowrap";
+  el.style.overflow = "hidden";
 }

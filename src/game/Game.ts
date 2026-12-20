@@ -70,27 +70,39 @@ import {
 } from "./sniper";
 import {
   AUDIO_BACK,
+  AUDIO_BACK_LANDSCAPE,
   AUDIO_SOUND,
+  AUDIO_SOUND_LANDSCAPE,
   CLEAR_SHOP,
+  CLEAR_SHOP_LANDSCAPE,
   GAMEOVER_RETRY,
+  GAMEOVER_RETRY_LANDSCAPE,
   GAMEOVER_TITLE,
+  GAMEOVER_TITLE_LANDSCAPE,
   hitRect,
   menuHint,
-  PAUSE_BUTTONS,
+  menuRect,
   pauseActionAt,
+  pauseButtons,
   SHOP_CONTINUE,
+  SHOP_CONTINUE_LANDSCAPE,
   SELECT_HARD,
+  SELECT_HARD_LANDSCAPE,
   shopCardRect,
   shopItemAt,
-  STAGE_SELECT_BACK,
-  STAGE_SELECT_RESET,
-  stageCardRect,
+  stageCardRectFor,
   stageSelectAt,
   stageSelectBackHit,
+  stageSelectBackRect,
+  stageSelectResetRect,
   TITLE_BOSS_RUSH,
   TITLE_HARD,
+  TITLE_LANDSCAPE,
+  titleLandscapeAction,
   VICTORY_SELECT,
+  VICTORY_SELECT_LANDSCAPE,
   VICTORY_TITLE,
+  VICTORY_TITLE_LANDSCAPE,
   type HintLabels,
 } from "./menus";
 import { stageTheme } from "./music";
@@ -722,7 +734,17 @@ export class Game {
     if (this.screen === "controls") {
       return;
     } else if (this.screen === "title") {
-      if (hitRect(x, y, TITLE_HARD)) this.toggleHard();
+      if (this.compactMenus()) {
+        const action = titleLandscapeAction(x, y);
+        if (action === "hard") this.toggleHard();
+        else if (action === "bossrush") this.startBossRush();
+        else if (action === "play") this.beginFromTitle();
+        else if (action === "select") this.screen = "select";
+        else if (action === "endless") this.startEndless();
+        else if (action === "controls") this.openControls("title");
+        else if (action === "audio") this.openAudio("title");
+        else if (action === "mute") this.toggleMute();
+      } else if (hitRect(x, y, TITLE_HARD)) this.toggleHard();
       else if (hitRect(x, y, TITLE_BOSS_RUSH)) this.startBossRush();
       else if (y > 322 && y < 378) this.beginFromTitle();
       else if (y > 378 && y < 432) this.screen = "select";
@@ -731,26 +753,27 @@ export class Game {
       else if (y > 540 && y < 594) this.openAudio("title");
       else if (y > 594 && y < 648) this.toggleMute();
     } else if (this.screen === "select") {
-      if (hitRect(x, y, SELECT_HARD)) {
+      const compact = this.compactMenus();
+      if (hitRect(x, y, compact ? SELECT_HARD_LANDSCAPE : SELECT_HARD)) {
         this.toggleHard();
         return;
       }
-      if (stageSelectBackHit(x, y)) {
+      if (stageSelectBackHit(x, y, compact)) {
         this.goTitle();
         return;
       }
-      if (hitRect(x, y, STAGE_SELECT_RESET)) {
+      if (hitRect(x, y, stageSelectResetRect(compact))) {
         this.confirmReset();
         return;
       }
-      const stage = stageSelectAt(x, y, STAGES.length);
+      const stage = stageSelectAt(x, y, STAGES.length, compact);
       if (stage && canSelectStage(this.save, stage)) this.startStage(stage);
     } else if (this.screen === "audio") {
       this.handleAudioPointer(x, y);
     } else if (this.screen === "clear") {
-      if (hitRect(x, y, CLEAR_SHOP)) this.leaveClear();
+      if (hitRect(x, y, menuRect(CLEAR_SHOP, CLEAR_SHOP_LANDSCAPE, this.compactMenus()))) this.leaveClear();
     } else if (this.screen === "shop") {
-      if (hitRect(x, y, SHOP_CONTINUE) || y > 620) this.leaveShop();
+      if (hitRect(x, y, menuRect(SHOP_CONTINUE, SHOP_CONTINUE_LANDSCAPE, this.compactMenus())) || (!this.compactMenus() && y > 620)) this.leaveShop();
       else {
         const idx = shopItemAt(x, y, SHOP_ITEMS.length);
         if (idx != null) {
@@ -759,7 +782,7 @@ export class Game {
         }
       }
     } else if (this.screen === "pause") {
-      const action = pauseActionAt(x, y);
+      const action = pauseActionAt(x, y, this.compactMenus());
       if (action === "resume") {
         this.screen = "play";
         this.audio.setHeld(false);
@@ -771,11 +794,11 @@ export class Game {
       else if (action === "touch") this.toggleTouch();
       else if (action === "title") this.goTitle();
     } else if (this.screen === "gameover") {
-      if (hitRect(x, y, GAMEOVER_RETRY)) this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.respawn();
-      else if (hitRect(x, y, GAMEOVER_TITLE)) this.goTitle();
+      if (hitRect(x, y, menuRect(GAMEOVER_RETRY, GAMEOVER_RETRY_LANDSCAPE, this.compactMenus()))) this.bossRush ? this.startBossRush() : this.endless ? this.startEndless() : this.respawn();
+      else if (hitRect(x, y, menuRect(GAMEOVER_TITLE, GAMEOVER_TITLE_LANDSCAPE, this.compactMenus()))) this.goTitle();
     } else if (this.screen === "victory" || this.screen === "rushclear") {
-      if (hitRect(x, y, VICTORY_SELECT)) this.screen = "select";
-      else if (hitRect(x, y, VICTORY_TITLE)) this.goTitle();
+      if (hitRect(x, y, menuRect(VICTORY_SELECT, VICTORY_SELECT_LANDSCAPE, this.compactMenus()))) this.screen = "select";
+      else if (hitRect(x, y, menuRect(VICTORY_TITLE, VICTORY_TITLE_LANDSCAPE, this.compactMenus()))) this.goTitle();
     }
   }
 
@@ -811,14 +834,19 @@ export class Game {
   }
 
   private handleAudioPointer(x: number, y: number): void {
-    if (y > 250 && y < 310) {
+    const compact = this.compactMenus();
+    if (y > 250 && y < (compact ? 330 : 310)) {
       this.audioIndex = 0;
       this.setMusicVolume((x - 390) / 500);
-    } else if (y > 330 && y < 390) {
+    } else if (y > (compact ? 340 : 330) && y < (compact ? 430 : 390)) {
       this.audioIndex = 1;
       this.setSfxVolume((x - 390) / 500);
-    } else if (hitRect(x, y, AUDIO_SOUND)) this.toggleMute();
-    else if (hitRect(x, y, AUDIO_BACK)) this.closeAudio();
+    } else if (hitRect(x, y, menuRect(AUDIO_SOUND, AUDIO_SOUND_LANDSCAPE, compact))) this.toggleMute();
+    else if (hitRect(x, y, menuRect(AUDIO_BACK, AUDIO_BACK_LANDSCAPE, compact))) this.closeAudio();
+  }
+
+  private compactMenus(): boolean {
+    return document.body.dataset.layout === "landscape";
   }
 
   private setMusicVolume(value: number): void {
@@ -2569,9 +2597,15 @@ export class Game {
     else if (this.screen === "shop") {
       this.ctx.fillStyle = "#121820";
       this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+      this.drawShopBackdrop();
+      this.ctx.fillStyle = "rgba(8, 12, 18, 0.42)";
+      this.ctx.fillRect(0, 0, this.viewW, this.viewH);
       this.withMenuShift(() => this.drawShop());
     } else if (this.screen === "audio") {
       this.ctx.fillStyle = "#102033";
+      this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+      this.drawSky(this.time * 20, 0);
+      this.ctx.fillStyle = "rgba(8, 18, 32, 0.62)";
       this.ctx.fillRect(0, 0, this.viewW, this.viewH);
       this.withMenuShift(() => this.drawAudio());
     }
@@ -2621,32 +2655,51 @@ export class Game {
       ctx.save();
       ctx.translate(shift, 0);
     }
-    if (this.screen !== "select") {
+    const compact = this.compactMenus();
+    if (this.screen !== "select" && !compact) {
       ctx.drawImage(this.assets.heroSwing, 70, 250, 250, 290);
       ctx.drawImage(this.assets.boss, 900, 280, 250, 300);
     }
-    this.outlined("GRAPPLE SCRAPPER", VIEW_W / 2, 120, 74, "#ffe27a");
-    this.outlined("HULLANDER GAMES", VIEW_W / 2, 178, 28, "#ffffff");
-    this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, 220, 22, "#d7f7ff");
+    this.outlined("GRAPPLE SCRAPPER", VIEW_W / 2, compact ? 78 : 120, compact ? 56 : 74, "#ffe27a");
+    if (!(compact && this.screen === "select")) {
+      this.outlined("HULLANDER GAMES", VIEW_W / 2, compact ? 128 : 178, compact ? 24 : 28, "#ffffff");
+      this.outlined("MAGNET ARM  ·  JUMP TO DODGE  ·  SCRAP THE YARD", VIEW_W / 2, compact ? 164 : 220, compact ? 20 : 22, "#d7f7ff");
+    }
 
     if (this.screen === "title" || this.screen === "controls") {
-      this.outlined(`BEST SCORE  ${this.save.bestScore}    ENDLESS BEST  WAVE ${this.save.endlessBestWave}  /  ${this.save.endlessBestScore}`, VIEW_W / 2, 252, 18, "#ffe27a");
-      this.menuButton(VIEW_W / 2, 350, hasProgress(this.save) ? "CONTINUE" : "PLAY");
-      this.menuButton(VIEW_W / 2, 404, "STAGE SELECT");
-      this.menuButton(VIEW_W / 2, 458, "ENDLESS MODE");
-      this.menuButton(VIEW_W / 2, 512, "CONTROLS");
-      this.menuButton(VIEW_W / 2, 566, "AUDIO");
-      this.menuButton(VIEW_W / 2, 620, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-      this.menuButton(TITLE_BOSS_RUSH.x + TITLE_BOSS_RUSH.w / 2, TITLE_BOSS_RUSH.y + TITLE_BOSS_RUSH.h / 2, "BOSS RUSH", TITLE_BOSS_RUSH.w, TITLE_BOSS_RUSH.h);
-      this.menuButton(TITLE_HARD.x + TITLE_HARD.w / 2, TITLE_HARD.y + TITLE_HARD.h / 2, this.save.hardMode ? "HARD" : "NORMAL", TITLE_HARD.w, TITLE_HARD.h);
+      this.outlined(`BEST SCORE  ${this.save.bestScore}    ENDLESS BEST  WAVE ${this.save.endlessBestWave}  /  ${this.save.endlessBestScore}`, VIEW_W / 2, compact ? 200 : 252, 18, "#ffe27a");
+      if (compact) {
+        for (const button of TITLE_LANDSCAPE) {
+          const label = button.id === "play"
+            ? (hasProgress(this.save) ? "CONTINUE" : "PLAY")
+            : button.id === "hard"
+              ? (this.save.hardMode ? "HARD MODE" : "NORMAL MODE")
+              : button.id === "mute"
+                ? (this.save.muted ? "SOUND: OFF" : "SOUND: ON")
+                : button.label;
+          this.menuButton(button.rect.x + button.rect.w / 2, button.rect.y + button.rect.h / 2, label, button.rect.w, button.rect.h);
+        }
+      } else {
+        this.menuButton(VIEW_W / 2, 350, hasProgress(this.save) ? "CONTINUE" : "PLAY");
+        this.menuButton(VIEW_W / 2, 404, "STAGE SELECT");
+        this.menuButton(VIEW_W / 2, 458, "ENDLESS MODE");
+        this.menuButton(VIEW_W / 2, 512, "CONTROLS");
+        this.menuButton(VIEW_W / 2, 566, "AUDIO");
+        this.menuButton(VIEW_W / 2, 620, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
+        this.menuButton(TITLE_BOSS_RUSH.x + TITLE_BOSS_RUSH.w / 2, TITLE_BOSS_RUSH.y + TITLE_BOSS_RUSH.h / 2, "BOSS RUSH", TITLE_BOSS_RUSH.w, TITLE_BOSS_RUSH.h);
+        this.menuButton(TITLE_HARD.x + TITLE_HARD.w / 2, TITLE_HARD.y + TITLE_HARD.h / 2, this.save.hardMode ? "HARD" : "NORMAL", TITLE_HARD.w, TITLE_HARD.h);
+      }
       const titleHint = menuHint("title", this.touchUi(), this.hintLabels());
-      if (titleHint) this.outlined(titleHint, VIEW_W / 2, 688, 15, "#ffffff");
+      if (titleHint) this.outlined(titleHint, VIEW_W / 2, compact ? 668 : 688, 15, "#ffffff");
     } else {
-      this.outlined("STAGE SELECT", VIEW_W / 2, 250, 36, "#ffffff");
-      this.menuButton(SELECT_HARD.x + SELECT_HARD.w / 2, SELECT_HARD.y + SELECT_HARD.h / 2, this.save.hardMode ? "HARD MODE" : "NORMAL MODE", SELECT_HARD.w, SELECT_HARD.h);
-      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 308, 16, "#ffe27a");
+      const hard = compact ? SELECT_HARD_LANDSCAPE : SELECT_HARD;
+      const back = stageSelectBackRect(compact);
+      const reset = stageSelectResetRect(compact);
+      this.outlined("STAGE SELECT", VIEW_W / 2, compact ? 146 : 250, 36, "#ffffff");
+      this.menuButton(hard.x + hard.w / 2, hard.y + hard.h / 2, this.save.hardMode ? "HARD MODE" : "NORMAL MODE", hard.w, hard.h);
+      this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, compact ? 276 : 308, 16, "#ffe27a");
       STAGES.forEach((stage, i) => {
-        const card = stageCardRect(i);
+        const card = stageCardRectFor(i, compact);
         const locked = !canSelectStage(this.save, stage.id);
         const beaten = this.save.beatenStages.includes(stage.id);
         const gold = this.save.hardBeatenStages.includes(stage.id);
@@ -2657,14 +2710,14 @@ export class Game {
         this.roundRect(card.x, card.y, card.w, card.h, 18);
         ctx.fill();
         ctx.stroke();
-        this.outlined(locked ? "LOCKED" : beaten ? "BEATEN" : `STAGE ${stage.id}`, card.x + card.w / 2, card.y + 42, 20, locked ? "#9fb0c3" : "#ffe27a");
-        this.outlined(locked ? "???" : stage.name, card.x + card.w / 2, card.y + 78, 13, "#ffffff");
-        this.outlined(locked ? "CLEAR PREVIOUS" : gold ? "GOLD" : rank ? `RANK ${rank}` : beaten ? "REPLAY" : "READY", card.x + card.w / 2, card.y + 114, 14, gold ? "#ffd24a" : "#d7f7ff");
+        this.outlined(locked ? "LOCKED" : beaten ? "BEATEN" : `STAGE ${stage.id}`, card.x + card.w / 2, card.y + (compact ? 48 : 42), compact ? 24 : 20, locked ? "#9fb0c3" : "#ffe27a");
+        this.outlined(locked ? "???" : stage.name, card.x + card.w / 2, card.y + (compact ? 92 : 78), compact ? 16 : 13, "#ffffff");
+        this.outlined(locked ? "CLEAR PREVIOUS" : gold ? "GOLD" : rank ? `RANK ${rank}` : beaten ? "REPLAY" : "READY", card.x + card.w / 2, card.y + (compact ? 136 : 114), compact ? 16 : 14, gold ? "#ffd24a" : "#d7f7ff");
       });
-      this.menuButton(VIEW_W / 2, STAGE_SELECT_BACK.y + STAGE_SELECT_BACK.h / 2, "BACK");
-      this.menuButton(VIEW_W / 2, STAGE_SELECT_RESET.y + STAGE_SELECT_RESET.h / 2, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE");
+      this.menuButton(back.x + back.w / 2, back.y + back.h / 2, "BACK", back.w, back.h);
+      this.menuButton(reset.x + reset.w / 2, reset.y + reset.h / 2, this.resetArmed ? "CONFIRM RESET" : "RESET SAVE", reset.w, reset.h);
       const selectHint = menuHint("select", this.touchUi(), this.hintLabels(), this.resetArmed);
-      if (selectHint) this.outlined(selectHint, VIEW_W / 2, 690, 16, "#ffffff");
+      if (selectHint && !compact) this.outlined(selectHint, VIEW_W / 2, 690, 16, "#ffffff");
     }
     if (shift > 0) ctx.restore();
   }
@@ -3226,21 +3279,30 @@ export class Game {
     this.outlined(`MAX COMBO  x${Math.max(1, this.combo.max)}`, VIEW_W / 2, 370, 24, "#ffffff");
     this.outlined(`DAMAGE TAKEN  ${this.damageTaken}`, VIEW_W / 2, 410, 24, "#ffffff");
     this.outlined(`SCORE  ${this.save.score}`, VIEW_W / 2, 450, 24, "#ffe27a");
-    this.menuButton(VIEW_W / 2, CLEAR_SHOP.y + CLEAR_SHOP.h / 2, "SCRAP SHOP");
+    const clearShop = menuRect(CLEAR_SHOP, CLEAR_SHOP_LANDSCAPE, this.compactMenus());
+    this.menuButton(clearShop.x + clearShop.w / 2, clearShop.y + clearShop.h / 2, "SCRAP SHOP", clearShop.w, clearShop.h);
     const clearHint = menuHint("clear", this.touchUi(), this.hintLabels());
     if (clearHint) this.outlined(clearHint, VIEW_W / 2, 640, 20, "#d7f7ff");
   }
 
-  private drawAudio(): void {
+  private drawShopBackdrop(): void {
     const ctx = this.ctx;
-    this.drawSky(this.time * 20, 0);
-    ctx.fillStyle = "rgba(8, 18, 32, 0.62)";
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const img = this.assets.shop;
+    const scale = Math.max(this.viewW / img.width, this.viewH / img.height);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    ctx.drawImage(img, (this.viewW - w) / 2, (this.viewH - h) / 2, w, h);
+  }
+
+  private drawAudio(): void {
     this.outlined("AUDIO", VIEW_W / 2, 160, 48, "#ffe27a");
-    this.drawSlider("MUSIC VOLUME", 280, this.save.musicVolume, this.audioIndex === 0);
-    this.drawSlider("SFX VOLUME", 360, this.save.sfxVolume, this.audioIndex === 1);
-    this.menuButton(VIEW_W / 2, AUDIO_SOUND.y + AUDIO_SOUND.h / 2, this.save.muted ? "SOUND: OFF" : "SOUND: ON");
-    this.menuButton(VIEW_W / 2, AUDIO_BACK.y + AUDIO_BACK.h / 2, "BACK");
+    const compact = this.compactMenus();
+    this.drawSlider("MUSIC VOLUME", compact ? 250 : 280, this.save.musicVolume, this.audioIndex === 0);
+    this.drawSlider("SFX VOLUME", compact ? 360 : 360, this.save.sfxVolume, this.audioIndex === 1);
+    const sound = menuRect(AUDIO_SOUND, AUDIO_SOUND_LANDSCAPE, compact);
+    const back = menuRect(AUDIO_BACK, AUDIO_BACK_LANDSCAPE, compact);
+    this.menuButton(sound.x + sound.w / 2, sound.y + sound.h / 2, this.save.muted ? "SOUND: OFF" : "SOUND: ON", sound.w, sound.h);
+    this.menuButton(back.x + back.w / 2, back.y + back.h / 2, "BACK", back.w, back.h);
     const audioHint = menuHint("audio", this.touchUi(), this.hintLabels());
     if (audioHint) this.outlined(audioHint, VIEW_W / 2, 640, 18, "#ffffff");
   }
@@ -3523,8 +3585,8 @@ export class Game {
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(8, 18, 32, 0.72)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    this.outlined("PAUSED", VIEW_W / 2, 180, 56, "#ffe27a");
-    for (const button of PAUSE_BUTTONS) {
+    this.outlined("PAUSED", VIEW_W / 2, this.compactMenus() ? 72 : 180, this.compactMenus() ? 44 : 56, "#ffe27a");
+    for (const button of pauseButtons(this.compactMenus())) {
       const label = button.id === "mute"
         ? (this.save.muted ? "SOUND: OFF" : "SOUND: ON")
         : button.id === "touch"
@@ -3543,8 +3605,10 @@ export class Game {
     this.outlined("SCRAPPED!", VIEW_W / 2, 280, 64, "#ff7a1a");
     this.outlined(`BEST SCORE  ${this.save.bestScore}`, VIEW_W / 2, 340, 24, "#ffe27a");
     if (this.endless) this.outlined(`ENDLESS WAVE ${this.endlessWave}   BEST WAVE ${this.save.endlessBestWave}   BEST ${this.save.endlessBestScore}`, VIEW_W / 2, 378, 20, "#d7f7ff");
-    this.menuButton(VIEW_W / 2, GAMEOVER_RETRY.y + GAMEOVER_RETRY.h / 2, this.bossRush ? "RETRY BOSS RUSH" : this.endless ? "RETRY ENDLESS" : "RETRY");
-    this.menuButton(VIEW_W / 2, GAMEOVER_TITLE.y + GAMEOVER_TITLE.h / 2, "TITLE");
+    const retry = menuRect(GAMEOVER_RETRY, GAMEOVER_RETRY_LANDSCAPE, this.compactMenus());
+    const title = menuRect(GAMEOVER_TITLE, GAMEOVER_TITLE_LANDSCAPE, this.compactMenus());
+    this.menuButton(retry.x + retry.w / 2, retry.y + retry.h / 2, this.bossRush ? "RETRY BOSS RUSH" : this.endless ? "RETRY ENDLESS" : "RETRY", retry.w, retry.h);
+    this.menuButton(title.x + title.w / 2, title.y + title.h / 2, "TITLE", title.w, title.h);
     if (!this.touchUi()) {
       this.outlined(this.endless ? "ENTER / FIRE TO RETRY ENDLESS" : "ENTER / FIRE TO RETRY CHECKPOINT", VIEW_W / 2, 640, 20, "#ffffff");
       this.outlined("ESC FOR TITLE", VIEW_W / 2, 680, 18, "#d7f7ff");
@@ -3566,17 +3630,16 @@ export class Game {
       this.outlined(`BEST SCORE  ${this.save.bestScore}    STAGES  ${this.save.beatenStages.length}/5`, VIEW_W / 2, 236, 22, "#ffe27a");
       this.outlined(`HARD GOLDS  ${this.save.hardBeatenStages.length}    BOSS RUSH  ${this.save.bossRushBestTime > 0 ? formatRushTime(this.save.bossRushBestTime) : "--"}`, VIEW_W / 2, 272, 20, "#d7f7ff");
     }
-    this.menuButton(VICTORY_SELECT.x + VICTORY_SELECT.w / 2, VICTORY_SELECT.y + VICTORY_SELECT.h / 2, "STAGE SELECT", VICTORY_SELECT.w, VICTORY_SELECT.h);
-    this.menuButton(VICTORY_TITLE.x + VICTORY_TITLE.w / 2, VICTORY_TITLE.y + VICTORY_TITLE.h / 2, "TITLE", VICTORY_TITLE.w, VICTORY_TITLE.h);
+    const victorySelect = menuRect(VICTORY_SELECT, VICTORY_SELECT_LANDSCAPE, this.compactMenus());
+    const victoryTitle = menuRect(VICTORY_TITLE, VICTORY_TITLE_LANDSCAPE, this.compactMenus());
+    this.menuButton(victorySelect.x + victorySelect.w / 2, victorySelect.y + victorySelect.h / 2, "STAGE SELECT", victorySelect.w, victorySelect.h);
+    this.menuButton(victoryTitle.x + victoryTitle.w / 2, victoryTitle.y + victoryTitle.h / 2, "TITLE", victoryTitle.w, victoryTitle.h);
     const victoryHint = menuHint(this.screen, this.touchUi(), this.hintLabels());
     if (victoryHint) this.outlined(victoryHint, VIEW_W / 2, 680, 20, "#d7f7ff");
   }
 
   private drawShop(): void {
     const ctx = this.ctx;
-    ctx.drawImage(this.assets.shop, 0, 0, VIEW_W, VIEW_H);
-    ctx.fillStyle = "rgba(8, 12, 18, 0.42)";
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.fillStyle = "#121820";
     ctx.fillRect(0, 0, VIEW_W, 128);
     ctx.fillStyle = "rgba(10, 16, 24, 0.62)";
@@ -3608,9 +3671,10 @@ export class Game {
       });
 
       this.outlined(this.shopNote, VIEW_W / 2, 500, 18, "#ffffff");
-      this.menuButton(VIEW_W / 2, SHOP_CONTINUE.y + SHOP_CONTINUE.h / 2, this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE");
+      const shopContinue = menuRect(SHOP_CONTINUE, SHOP_CONTINUE_LANDSCAPE, this.compactMenus());
+      this.menuButton(shopContinue.x + shopContinue.w / 2, shopContinue.y + shopContinue.h / 2, this.shopFromStage >= LAST_STAGE ? "FINISH RUN" : "CONTINUE", shopContinue.w, shopContinue.h);
       const shopHint = menuHint("shop", this.touchUi(), this.hintLabels());
-      if (shopHint) this.outlined(shopHint, VIEW_W / 2, 640, 18, "#ffffff");
+      if (shopHint) this.outlined(shopHint, VIEW_W / 2, this.compactMenus() ? 662 : 640, 18, "#ffffff");
     } else {
       this.outlined("TAP AN UPGRADE BELOW", VIEW_W / 2, 280, 28, "#ffffff");
     }

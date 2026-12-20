@@ -111,9 +111,15 @@ export function portraitGap(layout: ViewLayout, controlTop: number): number {
   return controlTop - (layout.game.y + layout.game.h);
 }
 
+export function landscapeSideReserve(): number {
+  const sizes = touchSizes("landscape", 1);
+  return Math.ceil(sizes.crouch + landscapeGap(1) + sizes.grapple + 24);
+}
+
 export function controlsPanelRect(layout: ViewLayout): RectBox {
   if (layout.mode === "landscape") {
-    const w = Math.min(520, Math.max(280, layout.game.w - 24));
+    const side = landscapeSideReserve();
+    const w = Math.min(520, Math.max(240, layout.game.w - side * 2));
     const h = Math.min(372, layout.height - 24);
     return {
       x: layout.game.x + (layout.game.w - w) / 2,
@@ -166,16 +172,24 @@ export function portraitShopCanvasCards(layout: string): boolean {
 
 export function landscapeFitScale(layout: ViewLayout, scale: number): number {
   let fitted = scale;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const sizes = touchSizes("landscape", fitted);
+    const gap = landscapeGap(fitted);
     const hudBottom = layout.game.y + layout.game.h * (54 / 720);
-    const topLimit = hudBottom + sizes.pause + 18;
-    const available = Math.max(96, layout.game.y + layout.game.h - 10 - topLimit);
-    const needed = sizes.fire + sizes.grapple + sizes.crouch + sizes.jump + 24;
-    if (needed <= available) return fitted;
-    fitted = Math.max(0.72, fitted * (available / needed));
+    const topLimit = hudBottom + sizes.pause + 16;
+    const availableH = Math.max(96, layout.game.y + layout.game.h - 8 - topLimit);
+    const neededH = sizes.jump + gap + Math.max(sizes.crouch, sizes.grapple) + gap + sizes.fire;
+    const side = landscapeSideReserve();
+    const neededW = sizes.crouch + gap + sizes.grapple + 24;
+    if (neededH <= availableH && neededW <= side) return fitted;
+    const shrink = Math.min(availableH / neededH, side / neededW);
+    fitted = Math.max(0.72, fitted * Math.min(1, shrink));
   }
   return fitted;
+}
+
+function landscapeGap(scale: number): number {
+  return Math.max(10, Math.round(12 * scale));
 }
 
 export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, number> {
@@ -183,7 +197,7 @@ export function touchSizes(mode: LayoutMode, scale: number): Record<TouchId, num
     ? { stick: 148, jump: 92, crouch: 84, grapple: 118, fire: 96, pause: 52 }
     : mode === "portrait"
       ? { stick: 112, jump: 70, crouch: 66, grapple: 74, fire: 70, pause: 46 }
-      : { stick: 86, jump: 52, crouch: 50, grapple: 56, fire: 52, pause: 40 };
+      : { stick: 118, jump: 70, crouch: 68, grapple: 84, fire: 80, pause: 46 };
   return {
     stick: bases.stick * scale,
     jump: bases.jump * scale,
@@ -221,29 +235,33 @@ export function defaultPoints(mode: LayoutMode, layout: ViewLayout, scale = 1): 
 
 function landscapePoints(layout: ViewLayout, scale: number): Record<TouchId, TouchPoint> {
   const sizes = touchSizes("landscape", scale);
+  const gap = landscapeGap(scale);
   const points = {} as Record<TouchId, TouchPoint>;
-  const leftRoom = Math.max(layout.game.x, sizes.stick + 8);
-  const rightRoom = Math.max(layout.width - (layout.game.x + layout.game.w), sizes.grapple + 16);
-  const stickX = clamp(leftRoom / 2, sizes.stick / 2 + 8, layout.width - sizes.stick / 2 - 8);
-  points.stick = {
-    x: stickX / layout.width,
-    y: (layout.height - sizes.stick / 2 - 14) / layout.height,
-  };
-  const rightX = clamp(layout.width - rightRoom / 2, sizes.grapple / 2 + 8, layout.width - sizes.grapple / 2 - 8);
-  const stack: TouchId[] = ["fire", "grapple", "crouch", "jump"];
-  let cursor = layout.height - 10;
-  for (const id of stack) {
-    cursor -= sizes[id] / 2;
-    points[id] = {
-      x: clamp(rightX, sizes[id] / 2 + 4, layout.width - sizes[id] / 2 - 4) / layout.width,
-      y: cursor / layout.height,
-    };
-    cursor -= sizes[id] / 2 + 8;
-  }
+  const left = layout.game.x;
+  const right = layout.game.x + layout.game.w;
+  const bottom = layout.game.y + layout.game.h;
   const hudBottom = layout.game.y + layout.game.h * (54 / 720);
+
+  points.stick = {
+    x: (left + 12 + sizes.stick / 2) / layout.width,
+    y: (bottom - 12 - sizes.stick / 2) / layout.height,
+  };
+
+  const grappleX = right - 10 - sizes.grapple / 2;
+  const fireY = bottom - 10 - sizes.fire / 2;
+  const midY = fireY - sizes.fire / 2 - gap - Math.max(sizes.crouch, sizes.grapple) / 2;
+  const crouchX = grappleX - sizes.grapple / 2 - gap - sizes.crouch / 2;
+  const jumpX = (crouchX + grappleX) / 2;
+  const jumpY = midY - Math.max(sizes.crouch, sizes.grapple) / 2 - gap - sizes.jump / 2;
+  const fireX = jumpX;
+
+  points.jump = { x: jumpX / layout.width, y: jumpY / layout.height };
+  points.crouch = { x: crouchX / layout.width, y: midY / layout.height };
+  points.grapple = { x: grappleX / layout.width, y: midY / layout.height };
+  points.fire = { x: fireX / layout.width, y: fireY / layout.height };
   points.pause = {
-    x: clamp(rightX, sizes.pause / 2 + 4, layout.width - sizes.pause / 2 - 4) / layout.width,
-    y: (hudBottom + sizes.pause / 2 + 8) / layout.height,
+    x: (right - 10 - sizes.pause / 2) / layout.width,
+    y: (hudBottom + 8 + sizes.pause / 2) / layout.height,
   };
   return points;
 }
@@ -307,7 +325,7 @@ export function separateControls(controls: PlacedControl[], layout: ViewLayout):
         const b = next[j];
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const minDist = (a.size + b.size) / 2 + 4;
+        const minDist = (a.size + b.size) / 2 + 8;
         const dist = Math.hypot(dx, dy) || 0.01;
         if (dist >= minDist) continue;
         const push = (minDist - dist) / 2;

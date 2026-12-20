@@ -232,11 +232,15 @@ body[data-layout="landscape"] .stick {
   background: rgba(16, 36, 58, 0.28);
 }
 
-body[data-layout="landscape"] .jump { background: rgba(125, 255, 179, 0.7); }
-body[data-layout="landscape"] .grapple { background: rgba(60, 231, 255, 0.7); }
-body[data-layout="landscape"] .fire { background: rgba(255, 191, 46, 0.72); }
-body[data-layout="landscape"] .crouch { background: rgba(255, 154, 60, 0.72); }
-body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
+body[data-layout="landscape"] .jump { background: rgba(125, 255, 179, 0.68); }
+body[data-layout="landscape"] .grapple { background: rgba(60, 231, 255, 0.68); }
+body[data-layout="landscape"] .fire { background: rgba(255, 191, 46, 0.7); }
+body[data-layout="landscape"] .crouch { background: rgba(255, 154, 60, 0.7); }
+body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.72); }
+body[data-layout="landscape"] .btn {
+  letter-spacing: 0;
+  line-height: 1;
+}
 
 #touch {
   position: absolute;
@@ -297,7 +301,7 @@ body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
 }
 
 .btn:active {
-  transform: translateY(3px);
+  transform: translate(-50%, -50%) translateY(3px);
   box-shadow: 0 2px 0 #142033;
 }
 
@@ -452,6 +456,43 @@ body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
   cursor: grab;
 }
 
+body[data-layout="landscape"] #controls-ui {
+  padding: 6px var(--controls-inset, 12px);
+}
+
+body[data-layout="landscape"] .controls-panel {
+  max-height: calc(100vh - 12px);
+  padding: 6px 10px 8px;
+}
+
+body[data-layout="landscape"] .controls-panel h1 {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+body[data-layout="landscape"] .controls-note,
+body[data-layout="landscape"] .controls-body > p {
+  display: none;
+}
+
+body[data-layout="landscape"] .controls-body {
+  margin: 4px 0;
+  gap: 4px;
+}
+
+body[data-layout="landscape"] .controls-body label {
+  padding: 4px 8px;
+  gap: 2px;
+}
+
+body[data-layout="landscape"] .controls-panel button {
+  padding: 5px 8px;
+}
+
+body[data-layout="landscape"] .controls-actions {
+  margin-top: 4px;
+}
+
 @media (max-height: 520px) {
   .controls-panel {
     max-height: calc(100vh - 24px);
@@ -472,8 +513,8 @@ body[data-layout="landscape"] .pause { background: rgba(244, 247, 251, 0.7); }
   .controls-panel button {
     padding: 6px 10px;
   }
-  .btn,
-  .crouch {
+  body:not([data-layout="landscape"]) .btn,
+  body:not([data-layout="landscape"]) .crouch {
     font-size: 9px;
   }
 }

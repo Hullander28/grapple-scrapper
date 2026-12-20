@@ -40,21 +40,76 @@ export const PAUSE_BUTTONS: { id: string; label: string; rect: MenuRect }[] = [
   { id: "title", label: "TITLE", rect: { x: 470, y: 538, w: 340, h: 46 } },
 ];
 
+const LANDSCAPE_PAUSE: { id: string; label: string; rect: MenuRect }[] = [
+  { id: "resume", label: "RESUME", rect: { x: 250, y: 118, w: 370, h: 78 } },
+  { id: "restart", label: "RESTART STAGE", rect: { x: 660, y: 118, w: 370, h: 78 } },
+  { id: "controls", label: "CONTROLS", rect: { x: 250, y: 214, w: 370, h: 78 } },
+  { id: "audio", label: "AUDIO", rect: { x: 660, y: 214, w: 370, h: 78 } },
+  { id: "mute", label: "SOUND", rect: { x: 250, y: 310, w: 370, h: 78 } },
+  { id: "touch", label: "TOUCH CONTROLS", rect: { x: 660, y: 310, w: 370, h: 78 } },
+  { id: "title", label: "TITLE", rect: { x: 455, y: 406, w: 370, h: 78 } },
+];
+
+export const TITLE_LANDSCAPE: { id: string; label: string; rect: MenuRect }[] = [
+  { id: "play", label: "PLAY", rect: { x: 250, y: 268, w: 370, h: 78 } },
+  { id: "select", label: "STAGE SELECT", rect: { x: 660, y: 268, w: 370, h: 78 } },
+  { id: "endless", label: "ENDLESS MODE", rect: { x: 250, y: 362, w: 370, h: 78 } },
+  { id: "bossrush", label: "BOSS RUSH", rect: { x: 660, y: 362, w: 370, h: 78 } },
+  { id: "controls", label: "CONTROLS", rect: { x: 250, y: 456, w: 370, h: 78 } },
+  { id: "audio", label: "AUDIO", rect: { x: 660, y: 456, w: 370, h: 78 } },
+  { id: "hard", label: "NORMAL MODE", rect: { x: 250, y: 550, w: 370, h: 78 } },
+  { id: "mute", label: "SOUND: ON", rect: { x: 660, y: 550, w: 370, h: 78 } },
+];
+
+export const STAGE_SELECT_BACK_LANDSCAPE: MenuRect = { x: 300, y: 500, w: 320, h: 78 };
+export const STAGE_SELECT_RESET_LANDSCAPE: MenuRect = { x: 660, y: 500, w: 320, h: 78 };
+export const SELECT_HARD_LANDSCAPE: MenuRect = { x: 490, y: 196, w: 300, h: 64 };
+export const CLEAR_SHOP_LANDSCAPE: MenuRect = { x: 440, y: 500, w: 400, h: 84 };
+export const GAMEOVER_RETRY_LANDSCAPE: MenuRect = { x: 250, y: 470, w: 370, h: 84 };
+export const GAMEOVER_TITLE_LANDSCAPE: MenuRect = { x: 660, y: 470, w: 370, h: 84 };
+export const VICTORY_SELECT_LANDSCAPE: MenuRect = { x: 250, y: 612, w: 370, h: 84 };
+export const VICTORY_TITLE_LANDSCAPE: MenuRect = { x: 660, y: 612, w: 370, h: 84 };
+export const SHOP_CONTINUE_LANDSCAPE: MenuRect = { x: 440, y: 548, w: 400, h: 84 };
+export const SHOP_HINT_LANDSCAPE_Y = 662;
+export const AUDIO_SOUND_LANDSCAPE: MenuRect = { x: 250, y: 500, w: 370, h: 80 };
+export const AUDIO_BACK_LANDSCAPE: MenuRect = { x: 660, y: 500, w: 370, h: 80 };
+
+export function pauseButtons(landscape: boolean): { id: string; label: string; rect: MenuRect }[] {
+  return landscape ? LANDSCAPE_PAUSE : PAUSE_BUTTONS;
+}
+
+export function menuRect(desktop: MenuRect, landscape: MenuRect, compact: boolean): MenuRect {
+  return compact ? landscape : desktop;
+}
+
+export function stageSelectBackRect(landscape: boolean): MenuRect {
+  return landscape ? STAGE_SELECT_BACK_LANDSCAPE : STAGE_SELECT_BACK;
+}
+
+export function stageSelectResetRect(landscape: boolean): MenuRect {
+  return landscape ? STAGE_SELECT_RESET_LANDSCAPE : STAGE_SELECT_RESET;
+}
+
+export function stageCardRectFor(index: number, landscape: boolean): MenuRect {
+  if (!landscape) return stageCardRect(index);
+  return { x: 36 + index * 242, y: 292, w: 226, h: 188 };
+}
+
 export function hitRect(x: number, y: number, rect: MenuRect): boolean {
   return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
 }
 
-export function stageSelectBackHit(x: number, y: number): boolean {
-  return hitRect(x, y, STAGE_SELECT_BACK);
+export function stageSelectBackHit(x: number, y: number, landscape = false): boolean {
+  return hitRect(x, y, stageSelectBackRect(landscape));
 }
 
 export function stageCardRect(index: number): MenuRect {
   return { x: 28 + index * 248, y: 338, w: 232, h: 168 };
 }
 
-export function stageSelectAt(x: number, y: number, count = 5): number | null {
+export function stageSelectAt(x: number, y: number, count = 5, landscape = false): number | null {
   for (let i = 0; i < count; i++) {
-    if (hitRect(x, y, stageCardRect(i))) return i + 1;
+    if (hitRect(x, y, stageCardRectFor(i, landscape))) return i + 1;
   }
   return null;
 }
@@ -72,8 +127,12 @@ export function shopItemAt(x: number, y: number, count: number): number | null {
   return null;
 }
 
-export function pauseActionAt(x: number, y: number): string | null {
-  return PAUSE_BUTTONS.find((button) => hitRect(x, y, button.rect))?.id ?? null;
+export function pauseActionAt(x: number, y: number, landscape = false): string | null {
+  return pauseButtons(landscape).find((button) => hitRect(x, y, button.rect))?.id ?? null;
+}
+
+export function titleLandscapeAction(x: number, y: number): string | null {
+  return TITLE_LANDSCAPE.find((button) => hitRect(x, y, button.rect))?.id ?? null;
 }
 
 export function keyboardGameplayHint(labels: HintLabels): string {
